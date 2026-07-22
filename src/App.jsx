@@ -5,21 +5,12 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ChatProvider } from "./context/ChatContext";
 import { BillingProvider, useBilling } from "./context/BillingContext";
 import { ImageProvider } from "./context/ImageContext";
+import ProtectedLayout from "./components/ProtectedLayout";
 import LoginPage    from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import ChatPage     from "./pages/ChatPage";
 import BillingPage  from "./pages/BillingPage";
 import ImagePage    from "./pages/ImagePage";
-
-function ProtectedRoute({ children }) {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-950">
-      <div className="animate-spin h-10 w-10 rounded-full border-2 border-violet-500 border-t-transparent" />
-    </div>
-  );
-  return isAuthenticated ? children : <Navigate to="/login" replace />;
-}
 
 function PublicRoute({ children }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -92,16 +83,22 @@ export default function App() {
           <ChatProvider>
             <ImageProvider>
               <Routes>
-                <Route path="/login"           element={<PublicRoute><LoginPage /></PublicRoute>} />
-                <Route path="/register"        element={<PublicRoute><RegisterPage /></PublicRoute>} />
-                <Route path="/dashboard"       element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-                <Route path="/chat"            element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
-                <Route path="/chat/:id"        element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
-                <Route path="/image"           element={<ProtectedRoute><ImagePage /></ProtectedRoute>} />
-                <Route path="/billing"         element={<ProtectedRoute><BillingPage /></ProtectedRoute>} />
-                <Route path="/billing/verify"  element={<ProtectedRoute><BillingVerifyPage /></ProtectedRoute>} />
-                <Route path="/"  element={<Navigate to="/dashboard" replace />} />
-                <Route path="*"  element={<Navigate to="/dashboard" replace />} />
+                <Route path="/login"    element={<PublicRoute><LoginPage /></PublicRoute>} />
+                <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
+
+                {/* All routes below render inside ProtectedLayout, which gates auth
+                    and renders the persistent TopNav (user info + sign out) above them */}
+                <Route element={<ProtectedLayout />}>
+                  <Route path="/dashboard"      element={<DashboardPage />} />
+                  <Route path="/chat"           element={<ChatPage />} />
+                  <Route path="/chat/:id"       element={<ChatPage />} />
+                  <Route path="/image"          element={<ImagePage />} />
+                  <Route path="/billing"        element={<BillingPage />} />
+                  <Route path="/billing/verify" element={<BillingVerifyPage />} />
+                </Route>
+
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
             </ImageProvider>
           </ChatProvider>
