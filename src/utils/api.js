@@ -226,10 +226,20 @@ export const imageApi = {
   deleteImage: (id) => api.delete(`/image/${id}`),
 };
 
+// ─── DOCUMENTS ────────────────────────────────────────────────────────────────
+export const documentApi = {
+  // Document generation can take longer than a chat turn.
+  generate: (data) => api.post("/documents/generate", data, { timeout: 60000 }),
+  list: (params) => api.get("/documents", { params }),
+  duplicate: (id) => api.post(`/documents/${id}/duplicate`),
+  remove: (id) => api.delete(`/documents/${id}`),
+};
+
 // ─── BILLING ──────────────────────────────────────────────────────────────────
 export const billingApi = {
   getPlans: () => api.get("/billing/plans"),
   getCredits: (params) => api.get("/billing/credits", { params }),
+  getUsage: () => api.get("/billing/usage"),
   initializePayment: (data) => api.post("/billing/initialize", data),
   verifyPayment: (reference) => api.get(`/billing/verify/${reference}`),
   cancelSubscription: () => api.delete("/billing/subscription"),

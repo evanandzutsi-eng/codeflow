@@ -1,5 +1,6 @@
 // src/pages/ImagePage.jsx — with Pollinations AI (free) + DALL-E 3 (paid)
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useImage } from "../context/ImageContext";
 import { useAuth } from "../context/AuthContext";
 import api from "../utils/api";
@@ -15,14 +16,26 @@ const QUALITY = [
   { id: "hd",       label: "HD",       cost: "4 credits" },
 ];
 
+const STYLES = [
+  { id: "photorealistic",    label: "Photorealistic" },
+  { id: "ui-product",        label: "UI / Product Asset" },
+  { id: "concept-art",       label: "Concept Art" },
+  { id: "minimalist-vector", label: "Minimalist Vector" },
+  { id: "cinematic",         label: "Cinematic" },
+];
+
 export default function ImagePage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
   const { images, isGenerating, isLoadingHistory, error, generateImage, loadHistory, deleteImage } = useImage();
 
   const [prompt, setPrompt]           = useState("");
   const [size, setSize]               = useState("1024x1024");
   const [quality, setQuality]         = useState("standard");
   const [n, setN]                     = useState(1);
+  const [style, setStyle]             = useState("photorealistic");
+  const [seed, setSeed]               = useState("");
+  const [negativePrompt, setNegativePrompt] = useState("");
   const [providers, setProviders]     = useState([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [lightbox, setLightbox]       = useState(null);
@@ -44,21 +57,81 @@ export default function ImagePage() {
     });
   }, [loadHistory]);
 
+  // Pre-fill from dashboard template links (?prompt=...&style=...).
+  useEffect(() => {
+    const templatePrompt = searchParams.get("prompt");
+    const templateStyle = searchParams.get("style");
+    if (templatePrompt) setPrompt(templatePrompt);
+    if (templateStyle && STYLES.some((s) => s.id === templateStyle)) {
+      setStyle(templateStyle);
+    }
+  }, [searchParams]);
+
   const currentProvider = providers.find((p) => p.id === selectedModel);
   const isPaid = ["starter", "pro", "enterprise"].includes(user?.plan);
-  const creditCost = selectedModel === "dalle3" ? n * (quality === "hd" ? 4 : 2) : n * 1;
+  const isPollinations = currentProvider?.provider === "pollinations";
+  // Pollinations serves one free image per 15 seconds; the backend rejects
+  // batches, so the UI keeps the count at 1 for those models.
+  const effectiveN = isPollinations ? 1 : n;
+  const creditCost = selectedModel === "dalle3" ? effectiveN * (quality === "hd" ? 4 : 2) : effectiveN * 1;
   const canGenerate = prompt.trim().length >= 3 && !isGenerating && (user?.credits ?? 0) >= creditCost && selectedModel;
+
+  useEffect(() => {
+    if (isPollinations && n > 1) setN(1);
+  }, [isPollinations, n]);
+
+  const buildPayload = (overrides = {}) => {
+    const payload = {
+      prompt: prompt.trim(),
+      size,
+      quality,
+      n: effectiveN,
+      model: selectedModel,
+      style,
+      ...overrides,
+    };
+    const seedValue = seed.trim();
+    if (seedValue !== "" && Number.isFinite(Number(seedValue))) {
+      payload.seed = Number(seedValue);
+    }
+    if (negativePrompt.trim()) payload.negativePrompt = negativePrompt.trim();
+    return payload;
+  };
 
   const handleGenerate = async () => {
     if (!canGenerate) return;
-    const result = await generateImage({ prompt: prompt.trim(), size, quality, n, model: selectedModel });
+    const result = await generateImage(buildPayload());
     if (result.success) setPrompt("");
+  };
+
+  const handleRegenerate = async (img) => {
+    if ((user?.credits ?? 0) < 1) return;
+    const pollinationsModel = (img.provider || "")
+      .replace("pollinations-", "")
+      .replace("-fallback", "");
+    const model = img.provider === "openai"
+      ? "dalle3"
+      : (img.provider || "").startsWith("pollinations-")
+        ? (pollinationsModel === "fallback" || !pollinationsModel ? "flux" : pollinationsModel)
+        : selectedModel;
+
+    const result = await generateImage({
+      prompt: img.prompt,
+      size: img.size || size,
+      quality: img.quality || "standard",
+      n: 1,
+      model,
+      style: img.style || style,
+      ...(img.seed != null ? { seed: img.seed } : {}),
+      ...(img.negativePrompt ? { negativePrompt: img.negativePrompt } : {}),
+    });
+    if (result.success) setLightbox(null);
   };
 
   const handleDelete = async (id) => {
     await deleteImage(id);
     setDeleteConfirm(null);
-    if (lightbox?.id === id) setLightbox(null);
+    if (lightbox?._id === id) setLightbox(null);
   };
 
   return (
@@ -149,12 +222,54 @@ export default function ImagePage() {
               <div className="flex gap-2">
                 {[1, 2, 3, 4].map((num) => (
                   <button key={num} onClick={() => setN(num)}
-                    className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors
+                    disabled={isPollinations && num > 1}
+                    className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed
                       ${n === num ? "bg-violet-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700"}`}>
                     {num}
                   </button>
                 ))}
               </div>
+              {isPollinations && (
+                <p className="text-xs text-amber-400/80 mt-2">
+                  Free Pollinations: one image per 15 seconds.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Style, seed & negative prompt */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <div>
+              <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">Style</label>
+              <select value={style} onChange={(e) => setStyle(e.target.value)}
+                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 focus:outline-none focus:ring-2 focus:ring-violet-500">
+                {STYLES.map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">Seed (optional)</label>
+              <div className="flex gap-2">
+                <input value={seed} onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, ""))}
+                  placeholder="Random"
+                  inputMode="numeric"
+                  className="flex-1 min-w-0 px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                <button onClick={() => setSeed(String(Math.floor(Math.random() * 1_000_000)))}
+                  className="px-3 py-2.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-300 hover:border-violet-500/60 transition-colors"
+                  title="Randomize seed">
+                  🎲
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">Negative prompt</label>
+              <input value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)}
+                placeholder="What to avoid..."
+                maxLength={500}
+                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-violet-500" />
             </div>
           </div>
 
@@ -167,7 +282,7 @@ export default function ImagePage() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
                 </svg>Generating...</>
-              ) : <>✨ Generate {n > 1 ? `${n} images` : "image"}</>}
+              ) : <>✨ Generate {effectiveN > 1 ? `${effectiveN} images` : "image"}</>}
             </button>
             <span className="text-sm text-gray-400">
               Cost: <strong className="text-violet-400">{creditCost} credit{creditCost !== 1 ? "s" : ""}</strong>
@@ -198,11 +313,20 @@ export default function ImagePage() {
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {images.map((img) => (
                 <div key={img._id} className="group relative aspect-square rounded-xl overflow-hidden bg-gray-800 cursor-pointer"
-                  onClick={() => setLightbox({ id: img._id, url: img.url, prompt: img.prompt })}>
+                  onClick={() => setLightbox(img)}>
                   <img src={img.url} alt={img.prompt} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" />
                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-3">
-                    <button onClick={(e) => { e.stopPropagation(); setDeleteConfirm(img._id); }}
-                      className="self-end p-1.5 bg-red-600/80 hover:bg-red-600 rounded-lg text-white text-sm">🗑️</button>
+                    <div className="flex justify-end gap-1.5">
+                      <a href={img.url} download target="_blank" rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="p-1.5 bg-gray-900/80 hover:bg-violet-600 rounded-lg text-white text-sm transition-colors"
+                        title="Download image">⬇</a>
+                      <button onClick={(e) => { e.stopPropagation(); handleRegenerate(img); }}
+                        className="p-1.5 bg-gray-900/80 hover:bg-violet-600 rounded-lg text-white text-sm transition-colors"
+                        title="Regenerate with same settings">↻</button>
+                      <button onClick={(e) => { e.stopPropagation(); setDeleteConfirm(img._id); }}
+                        className="p-1.5 bg-red-600/80 hover:bg-red-600 rounded-lg text-white text-sm">🗑️</button>
+                    </div>
                     <p className="text-xs text-gray-200 line-clamp-2">{img.prompt}</p>
                   </div>
                 </div>
@@ -219,9 +343,17 @@ export default function ImagePage() {
             <img src={lightbox.url} alt={lightbox.prompt} className="w-full rounded-2xl shadow-2xl" />
             <div className="mt-4 space-y-2">
               <p className="text-sm text-gray-300"><strong className="text-white">Prompt:</strong> {lightbox.prompt}</p>
-              <div className="flex gap-3 mt-4">
+              {(lightbox.style || lightbox.seed != null) && (
+                <p className="text-xs text-gray-500">
+                  {lightbox.style ? `Style: ${lightbox.style}` : ""}
+                  {lightbox.seed != null ? ` · Seed: ${lightbox.seed}` : ""}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-3 mt-4">
                 <a href={lightbox.url} download target="_blank" rel="noreferrer"
                   className="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium rounded-xl transition-colors">⬇ Download</a>
+                <button onClick={() => handleRegenerate(lightbox)}
+                  className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm font-medium rounded-xl transition-colors">↻ Regenerate</button>
                 <button onClick={() => setLightbox(null)}
                   className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm font-medium rounded-xl transition-colors">Close</button>
               </div>

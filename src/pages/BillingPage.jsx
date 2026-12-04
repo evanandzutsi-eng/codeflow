@@ -12,6 +12,22 @@ const PLAN_COLORS = {
 };
 const POPULAR = "pro";
 
+function UsageCard({ label, value, limit, unlimitedLabel = "Unlimited" }) {
+  const unlimited = limit === null;
+  const hasLimit = typeof limit === "number";
+
+  return (
+    <div className="rounded-xl bg-gray-800/60 border border-gray-800 p-4">
+      <p className="text-xs text-gray-400">{label}</p>
+      <p className="text-2xl font-bold text-white mt-1">
+        {value}
+        {hasLimit && <span className="text-sm text-gray-500 font-normal"> / {limit}</span>}
+      </p>
+      {unlimited && <p className="text-[11px] text-green-400 mt-0.5">{unlimitedLabel}</p>}
+    </div>
+  );
+}
+
 function PlanCard({ plan, currentPlan, billingCycle, onSelect, isProcessing }) {
   const isCurrent = plan.id === currentPlan;
   const price = plan.price?.[billingCycle] ?? 0;
@@ -72,6 +88,7 @@ export default function BillingPage() {
   const { user } = useAuth();
   const {
     plans, credits, totalUsed, plan, planExpiresAt,
+    usage, planLimits,
     transactions, isLoadingCredits, isProcessingPayment,
     isLowCredits, loadCredits, initiateCheckout, cancelSubscription,
   } = useBilling();
@@ -125,6 +142,51 @@ export default function BillingPage() {
               <p className={`text-3xl font-bold ${card.accent}`}>{card.value}</p>
             </div>
           ))}
+        </div>
+
+        {/* Monthly usage & plan limits */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 mb-8">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div>
+              <h2 className="font-semibold text-lg">Usage this month</h2>
+              <p className="text-xs text-gray-500">Counts reset on the 1st of each month.</p>
+            </div>
+            {plan === "free" && (
+              <button
+                onClick={() => handleUpgrade("starter")}
+                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition-colors"
+              >
+                Upgrade for more →
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <UsageCard
+              label="PDFs exported"
+              value={usage?.pdfsGenerated ?? 0}
+              limit={planLimits?.documents}
+              unlimitedLabel="Credit-metered"
+            />
+            <UsageCard
+              label="Images generated"
+              value={usage?.imagesGenerated ?? 0}
+              limit={planLimits?.imageGenerations}
+            />
+            <UsageCard
+              label="Credits used"
+              value={usage?.creditsUsed ?? 0}
+              limit={planLimits?.monthlyCredits}
+            />
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-x-8 gap-y-1 text-xs text-gray-400">
+            <p>Plan: <span className="text-gray-200 capitalize">{plan || "free"}</span></p>
+            <p>Credits used this month: <span className="text-gray-200">{usage?.creditsUsed ?? 0}</span></p>
+            {usage?.periodStart && (
+              <p>Since: <span className="text-gray-200">{new Date(usage.periodStart).toLocaleDateString("en-NG")}</span></p>
+            )}
+          </div>
         </div>
 
         {isLowCredits && (

@@ -1,81 +1,23 @@
 // src/pages/ChatPage.jsx
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useChat } from "../context/ChatContext";
 import { useAuth } from "../context/AuthContext";
+import { useBilling } from "../context/BillingContext";
+import { documentApi } from "../utils/api";
+import { exportDocumentPdf } from "../utils/pdfExport";
+import MarkdownContent from "../components/MarkdownContent";
+import DocumentCard from "../components/DocumentCard";
 
-// ─── MARKDOWN-LIKE CODE RENDERER ─────────────────────────────────────────────
-// Render inline markdown as React nodes (never innerHTML) so HTML/code in an
-// AI response cannot be interpreted by the browser and disappear.
-function renderInline(text, keyPrefix) {
-  const tokens = text.split(/(\*\*[\s\S]*?\*\*|`[^`\n]+`)/g);
-  return tokens.map((token, i) => {
-    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
-      return <strong key={`${keyPrefix}-b-${i}`}>{token.slice(2, -2)}</strong>;
-    }
-    if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
-      return (
-        <code
-          key={`${keyPrefix}-c-${i}`}
-          className="px-1 py-0.5 bg-gray-800 rounded text-violet-300 text-xs font-mono"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    }
-    return token;
-  });
-}
-
-function MessageContent({ content }) {
-  if (!content) return null;
-
-  // Match closed fences AND a trailing unclosed fence. The latter happens
-  // while a response is still streaming or when max_tokens truncates output;
-  // it must still render as a code block instead of disappearing.
-  const parts = content.split(/(```[\s\S]*?(?:```|$))/g);
-
-  return (
-    <div className="space-y-3">
-      {parts.map((part, i) => {
-        if (!part) return null;
-
-        if (part.startsWith("```")) {
-          const raw = part.slice(3);
-          const closed = raw.endsWith("```");
-          const inner = closed ? raw.slice(0, -3) : raw;
-          const newlineIndex = inner.indexOf("\n");
-          const lang = newlineIndex === -1 ? inner.trim() : inner.slice(0, newlineIndex).trim();
-          const code = newlineIndex === -1 ? "" : inner.slice(newlineIndex + 1);
-
-          return (
-            <div key={i} className="rounded-xl overflow-hidden border border-gray-700">
-              <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
-                <span className="text-xs text-gray-400 font-mono">{lang || "code"}</span>
-                <button
-                  onClick={() => navigator.clipboard?.writeText(code)}
-                  className="text-xs text-gray-400 hover:text-white transition-colors"
-                >
-                  Copy
-                </button>
-              </div>
-              <pre className="p-4 bg-gray-900 overflow-x-auto text-sm text-gray-100 font-mono leading-relaxed">
-                <code>{code}</code>
-              </pre>
-            </div>
-          );
-        }
-
-        // Regular text — handle **bold** and `inline code` safely.
-        return (
-          <p key={i} className="leading-relaxed text-sm whitespace-pre-wrap">
-            {renderInline(part, i)}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
+const DOCUMENT_TYPES = [
+  { id: "cv", label: "CV", icon: "📄" },
+  { id: "resume", label: "Resume", icon: "📑" },
+  { id: "report", label: "Report", icon: "📊" },
+  { id: "invoice", label: "Invoice", icon: "🧾" },
+  { id: "brief", label: "Project Brief", icon: "📝" },
+  { id: "guide", label: "Role Guide", icon: "🧭" },
+  { id: "summary", label: "Summary", icon: "📌" },
+];
 
 // ─── CONVERSATION SIDEBAR ITEM ────────────────────────────────────────────────
 function ConversationItem({ conversation, active, onClick, onDelete, onRename }) {
@@ -140,7 +82,9 @@ const MODELS = [
 export default function ChatPage() {
   const { id: conversationId } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, updateUser } = useAuth();
+  const { syncCredits } = useBilling();
 
   const {
     conversations, activeConversation, messages,
@@ -153,6 +97,13 @@ export default function ChatPage() {
   const [input, setInput] = useState("");
   const [model, setModel] = useState("gpt-4o-mini");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [docMode, setDocMode] = useState(false);
+  const [docType, setDocType] = useState("cv");
+  const [docTitle, setDocTitle] = useState("");
+  const [docPrompt, setDocPrompt] = useState("");
+  const [docLoading, setDocLoading] = useState(false);
+  const [docError, setDocError] = useState(null);
+  const [docCards, setDocCards] = useState([]);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -177,6 +128,105 @@ export default function ChatPage() {
       textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 160) + "px";
     }
   }, [input]);
+
+  // Pre-fill Document Mode from dashboard template links (?doc=cv&prompt=...).
+  useEffect(() => {
+    const requestedType = searchParams.get("doc");
+    const requestedPrompt = searchParams.get("prompt");
+    if (!requestedType && !requestedPrompt) return;
+    if (requestedType && DOCUMENT_TYPES.some((t) => t.id === requestedType)) {
+      setDocType(requestedType);
+      setDocMode(true);
+    }
+    if (requestedPrompt) {
+      setDocPrompt(requestedPrompt);
+      setDocMode(true);
+    }
+  }, [searchParams]);
+
+  // Document cards are thread-local UI state. Clear them when the user opens
+  // another conversation so one thread's documents never leak into another.
+  useEffect(() => {
+    setDocCards([]);
+    setDocError(null);
+  }, [conversationId]);
+
+  const requestDocument = useCallback(
+    async ({ prompt, docType: type, title, replaceId = null }) => {
+      const cleanPrompt = String(prompt || "").trim();
+      if (cleanPrompt.length < 10) {
+        setDocError("Describe the document in at least 10 characters.");
+        return;
+      }
+
+      setDocLoading(true);
+      setDocError(null);
+      try {
+        const payload = { prompt: cleanPrompt, docType: type };
+        if (title?.trim()) payload.title = title.trim();
+
+        const { data } = await documentApi.generate(payload);
+        const created = data.data.document;
+        setDocCards((prev) =>
+          replaceId
+            ? prev.map((doc) => (doc._id === replaceId ? created : doc))
+            : [created, ...prev]
+        );
+
+        if (typeof data.data.creditsRemaining === "number") {
+          updateUser({ credits: data.data.creditsRemaining });
+          syncCredits(data.data.creditsRemaining);
+        }
+
+        setDocMode(false);
+        setDocPrompt("");
+        setDocTitle("");
+      } catch (err) {
+        setDocError(err.message || "Document generation failed.");
+      } finally {
+        setDocLoading(false);
+      }
+    },
+    [syncCredits, updateUser]
+  );
+
+  const handleGenerateDocument = useCallback(() => {
+    requestDocument({ prompt: docPrompt, docType, title: docTitle });
+  }, [requestDocument, docPrompt, docType, docTitle]);
+
+  const handleRegenerateDocument = useCallback(
+    (doc) => {
+      requestDocument({
+        prompt: doc.prompt,
+        docType: doc.docType,
+        title: doc.title,
+        replaceId: doc._id,
+      });
+    },
+    [requestDocument]
+  );
+
+  const handleUpdateDocument = useCallback((updated) => {
+    setDocCards((prev) => prev.map((doc) => (doc._id === updated._id ? updated : doc)));
+  }, []);
+
+  const handleDownloadDocument = useCallback(async (doc) => {
+    try {
+      await exportDocumentPdf(doc);
+    } catch (err) {
+      setDocError(err.message || "Could not export PDF.");
+    }
+  }, []);
+
+  const handleDeleteDocumentCard = useCallback(async (doc) => {
+    if (!window.confirm("Delete this document?")) return;
+    try {
+      await documentApi.remove(doc._id);
+      setDocCards((prev) => prev.filter((item) => item._id !== doc._id));
+    } catch (err) {
+      setDocError(err.message || "Could not delete document.");
+    }
+  }, []);
 
   const handleSend = useCallback(async () => {
     const text = input.trim();
@@ -286,6 +336,17 @@ export default function ChatPage() {
           <span className="text-sm font-medium text-gray-200 truncate flex-1">
             {activeConversation?.title || "New conversation"}
           </span>
+          <button
+            onClick={() => setDocMode((open) => !open)}
+            className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
+              docMode
+                ? "bg-violet-600 border-violet-500 text-white"
+                : "bg-gray-800 border-gray-700 text-gray-300 hover:border-violet-500/60 hover:text-violet-300"
+            }`}
+            title="Create a document"
+          >
+            📄 Create Document
+          </button>
           {/* Model selector */}
           <select value={model} onChange={(e) => setModel(e.target.value)}
             className="text-xs bg-gray-800 border border-gray-700 text-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500">
@@ -301,7 +362,7 @@ export default function ChatPage() {
             <div className="flex items-center justify-center h-full">
               <div className="animate-spin h-8 w-8 border-2 border-violet-500 border-t-transparent rounded-full" />
             </div>
-          ) : allMessages.length === 0 ? (
+          ) : allMessages.length === 0 && docCards.length === 0 ? (
             /* Empty state */
             <div className="flex flex-col items-center justify-center h-full gap-6 px-4 text-center">
               <div className="text-6xl">⚡</div>
@@ -322,6 +383,12 @@ export default function ChatPage() {
                   </button>
                 ))}
               </div>
+              <button
+                onClick={() => setDocMode(true)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-violet-500/40 bg-violet-600/10 text-violet-300 text-sm font-medium hover:bg-violet-600/20 transition-colors"
+              >
+                📄 Create a document instead
+              </button>
             </div>
           ) : (
             <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
@@ -338,7 +405,7 @@ export default function ChatPage() {
                     ${msg.role === "user"
                       ? "bg-violet-600 text-white rounded-tr-sm"
                       : "bg-gray-800 text-gray-100 rounded-tl-sm"}`}>
-                    <MessageContent content={msg.content} />
+                    <MarkdownContent content={msg.content} />
                     {msg.streaming && (
                       <span className="inline-block w-2 h-4 bg-violet-400 rounded-sm animate-pulse ml-1" />
                     )}
@@ -347,6 +414,16 @@ export default function ChatPage() {
                     )}
                   </div>
                 </div>
+              ))}
+              {docCards.map((doc) => (
+                <DocumentCard
+                  key={doc._id}
+                  doc={doc}
+                  onDownload={handleDownloadDocument}
+                  onRegenerate={handleRegenerateDocument}
+                  onUpdate={handleUpdateDocument}
+                  onDelete={handleDeleteDocumentCard}
+                />
               ))}
               {error && (
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-400 text-center">
@@ -357,6 +434,72 @@ export default function ChatPage() {
             </div>
           )}
         </div>
+
+        {/* ── DOCUMENT MODE ─────────────────────────────────────────────────── */}
+        {docMode && (
+          <div className="border-t border-violet-500/20 bg-gray-900 px-4 py-4">
+            <div className="max-w-3xl mx-auto space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-white">📄 Create a document</h3>
+                <button
+                  onClick={() => setDocMode(false)}
+                  className="text-gray-400 hover:text-white text-sm"
+                  title="Close document mode"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {DOCUMENT_TYPES.map((type) => (
+                  <button
+                    key={type.id}
+                    onClick={() => setDocType(type.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      docType === type.id
+                        ? "bg-violet-600 border-violet-500 text-white"
+                        : "bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-600"
+                    }`}
+                  >
+                    {type.icon} {type.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+                placeholder="Optional title (AI suggests one if blank)"
+                maxLength={200}
+                className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              />
+
+              <textarea
+                value={docPrompt}
+                onChange={(e) => setDocPrompt(e.target.value)}
+                placeholder="Describe the document — role, audience, key details, tone..."
+                rows={3}
+                maxLength={4000}
+                className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-violet-500 resize-none"
+              />
+
+              {docError && <p className="text-xs text-red-400">{docError}</p>}
+
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-gray-500">
+                  Uses 1 credit · {user?.credits ?? 0} left
+                </p>
+                <button
+                  onClick={handleGenerateDocument}
+                  disabled={docLoading || docPrompt.trim().length < 10 || (user?.credits ?? 0) < 1}
+                  className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+                >
+                  {docLoading ? "Generating..." : "Generate document"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ── INPUT BAR ──────────────────────────────────────────────────────── */}
         <div className="border-t border-gray-800 bg-gray-900/50 backdrop-blur-sm p-4">

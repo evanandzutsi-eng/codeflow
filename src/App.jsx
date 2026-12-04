@@ -11,6 +11,7 @@ import RegisterPage from "./pages/RegisterPage";
 import ChatPage     from "./pages/ChatPage";
 import BillingPage  from "./pages/BillingPage";
 import ImagePage    from "./pages/ImagePage";
+import DashboardPage from "./pages/DashboardPage";
 
 function PublicRoute({ children }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -40,36 +41,6 @@ function BillingVerifyPage() {
         {status === "verifying" && (<><div className="animate-spin h-12 w-12 rounded-full border-4 border-violet-500 border-t-transparent mx-auto" /><h2 className="text-xl font-semibold text-white">Verifying payment...</h2><p className="text-gray-400">Please wait.</p></>)}
         {status === "success"   && (<><div className="text-6xl">🎉</div><h2 className="text-2xl font-bold text-green-400">Payment Successful!</h2><p className="text-gray-300">{message}</p><p className="text-sm text-gray-500">Redirecting...</p></>)}
         {status === "error"     && (<><div className="text-6xl">❌</div><h2 className="text-xl font-bold text-red-400">Payment Failed</h2><p className="text-gray-300">{message}</p><button onClick={() => navigate("/billing")} className="mt-4 px-6 py-2.5 bg-violet-600 hover:bg-violet-500 text-white rounded-xl transition-colors">Go to Billing</button></>)}
-      </div>
-    </div>
-  );
-}
-
-function DashboardPage() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  return (
-    <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center px-4">
-      <div className="max-w-lg w-full text-center space-y-6">
-        <div className="text-5xl">⚡</div>
-        <div>
-          <h1 className="text-3xl font-bold">Welcome back, {user?.name?.split(" ")[0]}!</h1>
-          <p className="text-gray-400 mt-2">You have <strong className="text-violet-400">{user?.credits} credits</strong> remaining.</p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {[
-            { label: "Start chatting", icon: "💬", href: "/chat",    desc: "AI code assistant" },
-            { label: "Generate images", icon: "🖼️", href: "/image",  desc: "DALL-E 3 powered" },
-            { label: "Manage billing",  icon: "💳", href: "/billing", desc: "Credits & plans" },
-          ].map((card) => (
-            <button key={card.href} onClick={() => navigate(card.href)}
-              className="p-5 bg-gray-900 border border-gray-800 rounded-2xl hover:border-violet-500/50 hover:bg-gray-800 transition-all text-left group">
-              <div className="text-3xl mb-2">{card.icon}</div>
-              <p className="font-semibold text-white group-hover:text-violet-300 transition-colors">{card.label}</p>
-              <p className="text-xs text-gray-500 mt-0.5">{card.desc}</p>
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );
