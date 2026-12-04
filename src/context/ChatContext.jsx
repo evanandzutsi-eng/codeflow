@@ -9,6 +9,7 @@ import {
 } from "react";
 import { chatApi } from "../utils/api";
 import { useAuth } from "./AuthContext";
+import { useBilling } from "./BillingContext";
 
 // ─── STATE ────────────────────────────────────────────────────────────────────
 const initialState = {
@@ -66,11 +67,56 @@ function chatReducer(state, action) {
         activeConversation: action.payload.conversation,
         messages: action.payload.messages,
         isLoadingMessages: false,
+        isStreaming: false,
+        streamingContent: "",
+        isSending: false,
+        error: null,
+      };
+    // Attach the server-created conversation to the current thread without
+    // wiping the optimistic user message already in `messages`.
+    case "START_CONVERSATION": {
+      const conversation = action.payload;
+      const exists = state.conversations.some((c) => c._id === conversation._id);
+      return {
+        ...state,
+        conversations: exists
+          ? state.conversations.map((c) =>
+              c._id === conversation._id ? { ...c, ...conversation } : c
+            )
+          : [conversation, ...state.conversations],
+        activeConversation:
+          state.activeConversation?._id === conversation._id
+            ? { ...state.activeConversation, ...conversation }
+            : conversation,
+      };
+    }
+    // Clear the active thread immediately (used by "+ New" and /chat).
+    case "RESET_ACTIVE_CHAT":
+      return {
+        ...state,
+        activeConversation: null,
+        messages: [],
+        isStreaming: false,
+        streamingContent: "",
+        isSending: false,
+        isLoadingMessages: false,
+        error: null,
       };
     case "LOADING_CONVERSATIONS":
       return { ...state, isLoadingConversations: true };
+    // Clear the previous thread right away so it can never flash under the
+    // newly selected conversation while its messages are being fetched.
     case "LOADING_MESSAGES":
-      return { ...state, isLoadingMessages: true };
+      return {
+        ...state,
+        activeConversation: null,
+        messages: [],
+        isLoadingMessages: true,
+        isStreaming: false,
+        streamingContent: "",
+        isSending: false,
+        error: null,
+      };
 
     // Optimistic: add user message immediately
     case "ADD_USER_MESSAGE":
@@ -89,7 +135,9 @@ function chatReducer(state, action) {
       const assistantMessage = {
         _id: action.payload.messageId,
         role: "assistant",
-        content: state.streamingContent,
+        // Prefer the server's authoritative full text so a dropped final delta
+        // can never truncate a code block.
+        content: action.payload.content ?? state.streamingContent,
         tokensUsed: action.payload.tokensUsed,
         createdAt: new Date().toISOString(),
       };
@@ -145,7 +193,11 @@ const ChatContext = createContext(null);
 export function ChatProvider({ children }) {
   const [state, dispatch] = useReducer(chatReducer, initialState);
   const { updateUser } = useAuth();
+  const { syncCredits } = useBilling();
   const cancelStreamRef = useRef(null);
+  // Monotonic token so a slow GET for an old conversation cannot overwrite
+  // the thread the user has since opened or started.
+  const openRequestIdRef = useRef(0);
 
   // ─── LOAD CONVERSATIONS ───────────────────────────────────────────────────
   const loadConversations = useCallback(async (params = {}) => {
@@ -160,13 +212,27 @@ export function ChatProvider({ children }) {
 
   // ─── OPEN CONVERSATION ────────────────────────────────────────────────────
   const openConversation = useCallback(async (id) => {
+    if (!id) return;
+    const requestId = ++openRequestIdRef.current;
+    cancelStreamRef.current?.();
     dispatch({ type: "LOADING_MESSAGES" });
     try {
       const { data } = await chatApi.getConversation(id);
+      if (requestId !== openRequestIdRef.current) return; // stale response
       dispatch({ type: "SET_ACTIVE_CONVERSATION", payload: data.data });
     } catch (err) {
+      if (requestId !== openRequestIdRef.current) return;
       dispatch({ type: "SET_ERROR", payload: err.message });
     }
+  }, []);
+
+  // ─── START A FRESH THREAD ─────────────────────────────────────────────────
+  // Do not create an empty conversation on the server; the first message will
+  // create it with an auto-generated title.
+  const startNewChat = useCallback(() => {
+    openRequestIdRef.current += 1; // invalidate any in-flight openConversation
+    cancelStreamRef.current?.();
+    dispatch({ type: "RESET_ACTIVE_CHAT" });
   }, []);
 
   // ─── NEW CONVERSATION ─────────────────────────────────────────────────────
@@ -234,9 +300,35 @@ export function ChatProvider({ children }) {
         {
           onStart: (data) => {
             resolvedConversationId = data.conversationId;
-            // If new conversation, refresh sidebar
+            const autoTitle =
+              content.length > 50 ? content.substring(0, 47) + "..." : content;
+            const title = data.title || autoTitle;
+
             if (!conversationId) {
+              // First message of a new thread: the server just created the
+              // conversation, so attach it and show its real title immediately.
+              dispatch({
+                type: "START_CONVERSATION",
+                payload: {
+                  _id: data.conversationId,
+                  title,
+                  model,
+                  messageCount: 0,
+                  lastMessageAt: new Date().toISOString(),
+                },
+              });
               loadConversations();
+            } else if (title && activeConversationRef.current?.title !== title) {
+              // Existing thread with a default/empty title was auto-titled by
+              // the server when its first message arrived.
+              dispatch({
+                type: "UPDATE_CONVERSATION",
+                payload: {
+                  _id: data.conversationId,
+                  title,
+                  lastMessageAt: new Date().toISOString(),
+                },
+              });
             }
           },
           onDelta: (chunk) => {
@@ -253,7 +345,11 @@ export function ChatProvider({ children }) {
                 messageCount: (activeConversationRef.current?.messageCount || 0) + 2,
               },
             });
-            updateUser({ credits: data.creditsRemaining });
+            // Keep the navbar badge, sidebar, and billing page on one value.
+            if (typeof data.creditsRemaining === "number") {
+              updateUser({ credits: data.creditsRemaining });
+              syncCredits(data.creditsRemaining);
+            }
           },
           onError: (err) => {
             dispatch({ type: "STREAM_ERROR", payload: err?.message || null });
@@ -263,7 +359,7 @@ export function ChatProvider({ children }) {
 
       cancelStreamRef.current = cancel;
     },
-    [loadConversations, updateUser] // removed state.activeConversation — now read via ref
+    [loadConversations, updateUser, syncCredits] // read active conversation via ref
   );
 
   // ─── STOP STREAM ─────────────────────────────────────────────────────────
@@ -279,6 +375,7 @@ export function ChatProvider({ children }) {
     ...state,
     loadConversations,
     openConversation,
+    startNewChat,
     newConversation,
     renameConversation,
     deleteConversation,

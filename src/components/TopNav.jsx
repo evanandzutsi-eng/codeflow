@@ -83,7 +83,7 @@ export default function TopNav() {
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-900 border border-gray-800 text-xs text-gray-300">
             <span className="text-violet-400">●</span>
-            {credits ?? user?.credits ?? 0} credits
+            {user?.credits ?? credits ?? 0} credits
           </span>
 
           <div className="relative" ref={menuRef}>

@@ -51,6 +51,9 @@ function billingReducer(state, action) {
         isProcessingPayment: false,
       };
     }
+    // Keep the shared credits value in sync after chat/image usage.
+    case "SYNC_CREDITS":
+      return { ...state, credits: action.payload };
     case "LOADING_PLANS":
       return { ...state, isLoadingPlans: true };
     case "LOADING_CREDITS":
@@ -172,6 +175,12 @@ export function BillingProvider({ children }) {
     }
   }, [loadCredits, updateUser]);
 
+  const syncCredits = useCallback((credits) => {
+    if (typeof credits === "number") {
+      dispatch({ type: "SYNC_CREDITS", payload: credits });
+    }
+  }, []);
+
   const clearCheckoutUrl = useCallback(
     () => dispatch({ type: "CLEAR_CHECKOUT_URL" }),
     []
@@ -192,6 +201,7 @@ export function BillingProvider({ children }) {
     isLowCredits,
     loadPlans,
     loadCredits,
+    syncCredits,
     initiateCheckout,
     verifyPayment,
     cancelSubscription,

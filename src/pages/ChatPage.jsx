@@ -5,47 +5,72 @@ import { useChat } from "../context/ChatContext";
 import { useAuth } from "../context/AuthContext";
 
 // ─── MARKDOWN-LIKE CODE RENDERER ─────────────────────────────────────────────
-// Renders ```code blocks``` with syntax highlighting background
+// Render inline markdown as React nodes (never innerHTML) so HTML/code in an
+// AI response cannot be interpreted by the browser and disappear.
+function renderInline(text, keyPrefix) {
+  const tokens = text.split(/(\*\*[\s\S]*?\*\*|`[^`\n]+`)/g);
+  return tokens.map((token, i) => {
+    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+      return <strong key={`${keyPrefix}-b-${i}`}>{token.slice(2, -2)}</strong>;
+    }
+    if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
+      return (
+        <code
+          key={`${keyPrefix}-c-${i}`}
+          className="px-1 py-0.5 bg-gray-800 rounded text-violet-300 text-xs font-mono"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    }
+    return token;
+  });
+}
+
 function MessageContent({ content }) {
   if (!content) return null;
 
-  const parts = content.split(/(```[\s\S]*?```)/g);
+  // Match closed fences AND a trailing unclosed fence. The latter happens
+  // while a response is still streaming or when max_tokens truncates output;
+  // it must still render as a code block instead of disappearing.
+  const parts = content.split(/(```[\s\S]*?(?:```|$))/g);
 
   return (
     <div className="space-y-3">
       {parts.map((part, i) => {
+        if (!part) return null;
+
         if (part.startsWith("```")) {
-          const lines = part.slice(3, -3).split("\n");
-          const lang = lines[0]?.trim() || "";
-          const code = lines.slice(lang ? 1 : 0).join("\n");
+          const raw = part.slice(3);
+          const closed = raw.endsWith("```");
+          const inner = closed ? raw.slice(0, -3) : raw;
+          const newlineIndex = inner.indexOf("\n");
+          const lang = newlineIndex === -1 ? inner.trim() : inner.slice(0, newlineIndex).trim();
+          const code = newlineIndex === -1 ? "" : inner.slice(newlineIndex + 1);
+
           return (
             <div key={i} className="rounded-xl overflow-hidden border border-gray-700">
-              {lang && (
-                <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
-                  <span className="text-xs text-gray-400 font-mono">{lang}</span>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(code)}
-                    className="text-xs text-gray-400 hover:text-white transition-colors"
-                  >
-                    Copy
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center justify-between px-4 py-2 bg-gray-800 border-b border-gray-700">
+                <span className="text-xs text-gray-400 font-mono">{lang || "code"}</span>
+                <button
+                  onClick={() => navigator.clipboard?.writeText(code)}
+                  className="text-xs text-gray-400 hover:text-white transition-colors"
+                >
+                  Copy
+                </button>
+              </div>
               <pre className="p-4 bg-gray-900 overflow-x-auto text-sm text-gray-100 font-mono leading-relaxed">
                 <code>{code}</code>
               </pre>
             </div>
           );
         }
-        // Regular text — handle **bold** and `inline code`
+
+        // Regular text — handle **bold** and `inline code` safely.
         return (
-          <p key={i} className="leading-relaxed text-sm whitespace-pre-wrap"
-            dangerouslySetInnerHTML={{
-              __html: part
-                .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-                .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 bg-gray-800 rounded text-violet-300 text-xs font-mono">$1</code>'),
-            }}
-          />
+          <p key={i} className="leading-relaxed text-sm whitespace-pre-wrap">
+            {renderInline(part, i)}
+          </p>
         );
       })}
     </div>
@@ -121,7 +146,7 @@ export default function ChatPage() {
     conversations, activeConversation, messages,
     isStreaming, streamingContent, isLoadingMessages, isLoadingConversations,
     error,
-    loadConversations, openConversation, newConversation,
+    loadConversations, openConversation, startNewChat,
     renameConversation, deleteConversation, sendMessage, stopStream,
   } = useChat();
 
@@ -134,10 +159,11 @@ export default function ChatPage() {
   // Load conversations on mount
   useEffect(() => { loadConversations(); }, [loadConversations]);
 
-  // Open conversation from URL param
+  // Open conversation from URL param; /chat with no id is always a fresh thread.
   useEffect(() => {
     if (conversationId) openConversation(conversationId);
-  }, [conversationId, openConversation]);
+    else startNewChat();
+  }, [conversationId, openConversation, startNewChat]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -154,18 +180,20 @@ export default function ChatPage() {
 
   const handleSend = useCallback(async () => {
     const text = input.trim();
-    if (!text || isStreaming) return;
+    if (!text || isStreaming || isLoadingMessages) return;
     setInput("");
     await sendMessage(text, { model, conversationId: activeConversation?._id });
-  }, [input, isStreaming, sendMessage, model, activeConversation]);
+  }, [input, isStreaming, isLoadingMessages, sendMessage, model, activeConversation]);
 
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
   };
 
-  const handleNewChat = async () => {
-    const conv = await newConversation({ model });
-    if (conv) navigate(`/chat/${conv._id}`);
+  const handleNewChat = () => {
+    // Clear the active thread immediately. The server conversation is created
+    // on the first message so it gets an auto-generated title.
+    startNewChat();
+    navigate("/chat");
   };
 
   const handleDelete = async (id) => {
@@ -342,7 +370,7 @@ export default function ChatPage() {
                 onKeyDown={handleKeyDown}
                 placeholder="Ask me anything about code..."
                 rows={1}
-                disabled={isStreaming}
+                disabled={isStreaming || isLoadingMessages}
                 className="flex-1 bg-transparent text-white placeholder-gray-500 text-sm resize-none
                   outline-none min-h-[24px] max-h-40 leading-relaxed disabled:opacity-50"
               />
@@ -353,7 +381,7 @@ export default function ChatPage() {
                   ⏹
                 </button>
               ) : (
-                <button onClick={handleSend} disabled={!input.trim()}
+                <button onClick={handleSend} disabled={!input.trim() || isLoadingMessages}
                   className="flex-shrink-0 p-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-40
                   disabled:cursor-not-allowed text-white rounded-xl transition-colors"
                   title="Send (Enter)">

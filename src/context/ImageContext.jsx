@@ -2,6 +2,7 @@
 import { createContext, useContext, useReducer, useCallback } from "react";
 import { imageApi } from "../utils/api";
 import { useAuth } from "./AuthContext";
+import { useBilling } from "./BillingContext";
 
 const initialState = {
   images: [],
@@ -51,6 +52,7 @@ const ImageContext = createContext(null);
 export function ImageProvider({ children }) {
   const [state, dispatch] = useReducer(imageReducer, initialState);
   const { updateUser } = useAuth();
+  const { syncCredits } = useBilling();
 
   const generateImage = useCallback(async (params) => {
     dispatch({ type: "GENERATING" });
@@ -58,6 +60,7 @@ export function ImageProvider({ children }) {
       const { data } = await imageApi.generate(params);
       dispatch({ type: "GENERATION_SUCCESS", payload: data.data.images });
       updateUser({ credits: data.data.creditsRemaining });
+      syncCredits(data.data.creditsRemaining);
       return { success: true, images: data.data.images };
     } catch (err) {
       const errorMsg =
@@ -69,7 +72,7 @@ export function ImageProvider({ children }) {
       dispatch({ type: "GENERATION_ERROR", payload: errorMsg });
       return { success: false, error: errorMsg };
     }
-  }, [updateUser]);
+  }, [updateUser, syncCredits]);
 
   const loadHistory = useCallback(async (page = 1) => {
     dispatch({ type: "LOADING_HISTORY" });
