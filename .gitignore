@@ -6,13 +6,11 @@
 node_modules/
 server/node_modules/
 
-# Environment variables — NEVER commit these
+# Environment variables - NEVER commit these
 .env
-.env.local
-.env.development
-.env.production
-.env.staging
-.env.*.local
+.env.*
+!.env.example
+!.env.sample
 
 # Build output
 dist/
