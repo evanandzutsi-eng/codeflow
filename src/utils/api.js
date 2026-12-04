@@ -1,8 +1,63 @@
 // src/utils/api.js
 import axios from "axios";
 
-// Trim trailing slashes so request paths like `/auth/login` never become `//auth/login`.
-const BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
+// ─── API base URL resolution ─────────────────────────────────────────────────
+// Hardened so a missing/malformed env var can never silently send auth calls to
+// the static host (which answers POST /auth/login with HTTP 405).
+const PRODUCTION_API_URL = "https://codeflow-hardened.onrender.com/api";
+const DEVELOPMENT_API_URL = "http://localhost:5000/api";
+
+const isLocalHostname = (hostname) => {
+  const host = (hostname || "").toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host.endsWith(".localhost")
+  );
+};
+
+const isBrowser = typeof window !== "undefined";
+const onLocalhost = isBrowser && isLocalHostname(window.location.hostname);
+
+// Returns a clean base URL, or null when the value is unusable.
+const normalizeApiUrl = (raw) => {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value) return null;
+
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null; // e.g. "https://codeflow-hardened://" or a bare hostname
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!url.hostname) return null;
+
+  const host = url.hostname.toLowerCase();
+  // Render's marketing site (bare onrender.com) returns HTTP 405 for API POSTs.
+  if (host === "onrender.com" || host === "www.onrender.com") return null;
+
+  // A deployed frontend must never call the visitor's own machine.
+  if (!onLocalhost && isLocalHostname(host)) return null;
+
+  // Drop query/hash and trailing slashes so `/auth/login` never becomes `//auth/login`.
+  url.search = "";
+  url.hash = "";
+  const pathname = url.pathname.replace(/\/+$/, "");
+  // A host with no path is almost always missing the `/api` prefix.
+  url.pathname = pathname || "/api";
+
+  return url.toString().replace(/\/+$/, "");
+};
+
+const BASE_URL =
+  normalizeApiUrl(import.meta.env.VITE_API_URL) ||
+  (onLocalhost ? DEVELOPMENT_API_URL : PRODUCTION_API_URL);
 
 const api = axios.create({
   baseURL: BASE_URL,
