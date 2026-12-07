@@ -36,7 +36,7 @@ function BillingVerifyPage() {
   }, []); // eslint-disable-line
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-950 p-6">
+    <div className="min-h-full flex items-center justify-center bg-gray-950 p-6">
       <div className="max-w-md w-full text-center bg-gray-900 border border-gray-800 rounded-2xl p-10 shadow-2xl space-y-4">
         {status === "verifying" && (<><div className="animate-spin h-12 w-12 rounded-full border-4 border-violet-500 border-t-transparent mx-auto" /><h2 className="text-xl font-semibold text-white">Verifying payment...</h2><p className="text-gray-400">Please wait.</p></>)}
         {status === "success"   && (<><div className="text-6xl">🎉</div><h2 className="text-2xl font-bold text-green-400">Payment Successful!</h2><p className="text-gray-300">{message}</p><p className="text-sm text-gray-500">Redirecting...</p></>)}
@@ -58,7 +58,7 @@ export default function App() {
                 <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
 
                 {/* All routes below render inside ProtectedLayout, which gates auth
-                    and renders the persistent TopNav (user info + sign out) above them */}
+                    and renders the persistent left sidebar plus a slim top bar */}
                 <Route element={<ProtectedLayout />}>
                   <Route path="/dashboard"      element={<DashboardPage />} />
                   <Route path="/chat"           element={<ChatPage />} />

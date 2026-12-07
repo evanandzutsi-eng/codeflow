@@ -1,6 +1,7 @@
 // src/pages/RegisterPage.jsx
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useSecureForm } from "../hooks/useSecureForm";
 
@@ -37,6 +38,8 @@ function PasswordStrength({ password = "" }) {
 export default function RegisterPage() {
   const { register: registerUser, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated) navigate("/dashboard", { replace: true });
@@ -73,8 +76,8 @@ export default function RegisterPage() {
       },
     });
 
-  const inputClass = (field) =>
-    `w-full px-4 py-3 bg-gray-800 border rounded-xl text-white placeholder-gray-500
+  const inputClass = (field, padded = false) =>
+    `w-full px-4 py-3 ${padded ? "pr-10" : ""} bg-gray-800 border rounded-xl text-white placeholder-gray-500
     focus:outline-none focus:ring-2 focus:ring-violet-500 transition-colors
     ${touched[field] && errors[field] ? "border-red-500" : "border-gray-700"}`;
 
@@ -112,8 +115,20 @@ export default function RegisterPage() {
             {/* Password */}
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-gray-300 mb-1.5">Password</label>
-              <input id="password" type="password" autoComplete="new-password" placeholder="Create a strong password"
-                {...register("password")} className={inputClass("password")} />
+              <div className="relative">
+                <input id="password" type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Create a strong password"
+                  {...register("password")} className={inputClass("password", true)} />
+                <button
+                  type="button"
+                  tabIndex={0}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3 text-gray-400 transition-colors hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
               <PasswordStrength password={values.password} />
               {touched.password && errors.password && (
                 <p className="mt-1.5 text-sm text-red-400">{errors.password}</p>
@@ -123,8 +138,20 @@ export default function RegisterPage() {
             {/* Confirm Password */}
             <div>
               <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-300 mb-1.5">Confirm password</label>
-              <input id="confirmPassword" type="password" autoComplete="new-password" placeholder="Repeat your password"
-                {...register("confirmPassword")} className={inputClass("confirmPassword")} />
+              <div className="relative">
+                <input id="confirmPassword" type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder="Repeat your password"
+                  {...register("confirmPassword")} className={inputClass("confirmPassword", true)} />
+                <button
+                  type="button"
+                  tabIndex={0}
+                  onClick={() => setShowConfirmPassword((visible) => !visible)}
+                  aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                  aria-pressed={showConfirmPassword}
+                  className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3 text-gray-400 transition-colors hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                >
+                  {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
               {touched.confirmPassword && errors.confirmPassword && (
                 <p className="mt-1.5 text-sm text-red-400">{errors.confirmPassword}</p>
               )}

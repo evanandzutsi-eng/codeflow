@@ -154,7 +154,7 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-full bg-gray-950 text-white">
       <div className="mx-auto max-w-6xl px-4 py-10">
         {/* Header */}
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">

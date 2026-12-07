@@ -144,7 +144,7 @@ export default function BillingPage() {
   const txTypeIcon = { purchase: "↑", usage: "↓", bonus: "★", subscription: "↺", refund: "↩" };
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="min-h-full bg-gray-950 text-white">
       <div className="max-w-5xl mx-auto px-4 py-10">
         {/* Header */}
         <div className="mb-10">

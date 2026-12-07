@@ -1,30 +1,33 @@
-// src/components/TopNav.jsx — Persistent top navbar for authenticated/protected pages
+// src/components/TopNav.jsx — Slim top bar for authenticated pages.
+// Primary navigation lives in AppSidebar; this bar handles the mobile drawer
+// toggle, credits, and account actions.
 import { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
+import { Menu } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useBilling } from "../context/BillingContext";
 
-const NAV_LINKS = [
-  { label: "Dashboard", href: "/dashboard" },
-  { label: "Chat", href: "/chat" },
-  { label: "Images", href: "/image" },
-  { label: "Billing", href: "/billing" },
+const PAGE_TITLES = [
+  { prefix: "/chat", label: "Chat" },
+  { prefix: "/image", label: "Images" },
+  { prefix: "/dashboard", label: "Dashboard" },
+  { prefix: "/billing", label: "Billing" },
 ];
 
-export default function TopNav() {
+export default function TopNav({ onMenuClick = () => {}, menuOpen = false }) {
   const { user, logout } = useAuth();
   const { credits } = useBilling();
   const navigate = useNavigate();
   const location = useLocation();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpenState, setMenuOpenState] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const menuRef = useRef(null);
 
-  // Close the dropdown when clicking outside it
+  // Close the account dropdown when clicking outside it
   useEffect(() => {
     function handleClickOutside(e) {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
-        setMenuOpen(false);
+        setMenuOpenState(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
@@ -37,7 +40,7 @@ export default function TopNav() {
       await logout();
     } finally {
       setSigningOut(false);
-      setMenuOpen(false);
+      setMenuOpenState(false);
       navigate("/login", { replace: true });
     }
   }
@@ -49,84 +52,79 @@ export default function TopNav() {
     .slice(0, 2)
     .toUpperCase();
 
+  const sectionLabel =
+    PAGE_TITLES.find((item) => location.pathname.startsWith(item.prefix))?.label || "CodeFlow";
+
   return (
-    <header className="sticky top-0 z-40 bg-gray-950/90 backdrop-blur border-b border-gray-800">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        {/* Brand + links */}
-        <div className="flex items-center gap-8">
-          <Link to="/dashboard" className="flex items-center gap-2 shrink-0">
-            <span className="text-xl">⚡</span>
-            <span className="font-semibold text-white tracking-tight">CodeFlow</span>
-          </Link>
+    <header className="flex h-16 flex-shrink-0 items-center justify-between border-b border-gray-800 bg-gray-950/90 px-4 sm:px-6">
+      {/* Mobile drawer toggle + section title */}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onMenuClick}
+          className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white lg:hidden"
+          aria-label="Open navigation menu"
+          aria-controls="app-sidebar"
+          aria-expanded={menuOpen}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <Link to="/dashboard" className="flex items-center gap-2 lg:hidden">
+          <span className="text-xl">⚡</span>
+          <span className="font-semibold tracking-tight text-white">CodeFlow</span>
+        </Link>
+        <span className="hidden text-sm font-medium text-gray-300 lg:block">{sectionLabel}</span>
+      </div>
 
-          <nav className="hidden md:flex items-center gap-1">
-            {NAV_LINKS.map((link) => {
-              const active = location.pathname.startsWith(link.href);
-              return (
-                <Link
-                  key={link.href}
-                  to={link.href}
-                  className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    active
-                      ? "bg-violet-600/20 text-violet-300"
-                      : "text-gray-400 hover:text-white hover:bg-gray-800"
-                  }`}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+      {/* Credits + user menu */}
+      <div className="flex items-center gap-3">
+        <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-gray-800 bg-gray-900 px-3 py-1.5 text-xs text-gray-300">
+          <span className="text-violet-400">●</span>
+          {user?.credits ?? credits ?? 0} credits
+        </span>
 
-        {/* Credits + user menu */}
-        <div className="flex items-center gap-3">
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-900 border border-gray-800 text-xs text-gray-300">
-            <span className="text-violet-400">●</span>
-            {user?.credits ?? credits ?? 0} credits
-          </span>
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpenState((o) => !o)}
+            className="flex items-center gap-2 rounded-full border border-gray-800 bg-gray-900 py-1 pl-1 pr-2 transition-colors hover:border-gray-700"
+            aria-haspopup="true"
+            aria-expanded={menuOpenState}
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-600 text-xs font-semibold text-white">
+              {initials}
+            </span>
+            <span className="hidden max-w-[120px] truncate text-sm text-gray-200 sm:inline">
+              {user?.name || user?.email}
+            </span>
+            <svg className={`h-4 w-4 text-gray-500 transition-transform ${menuOpenState ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
 
-          <div className="relative" ref={menuRef}>
-            <button
-              onClick={() => setMenuOpen((o) => !o)}
-              className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full border border-gray-800 bg-gray-900 hover:border-gray-700 transition-colors"
-              aria-haspopup="true"
-              aria-expanded={menuOpen}
-            >
-              <span className="h-7 w-7 flex items-center justify-center rounded-full bg-violet-600 text-white text-xs font-semibold">
-                {initials}
-              </span>
-              <span className="hidden sm:inline text-sm text-gray-200 max-w-[120px] truncate">
-                {user?.name || user?.email}
-              </span>
-              <svg className={`h-4 w-4 text-gray-500 transition-transform ${menuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-
-            {menuOpen && (
-              <div className="absolute right-0 mt-2 w-56 rounded-xl border border-gray-800 bg-gray-900 shadow-2xl overflow-hidden">
-                <div className="px-4 py-3 border-b border-gray-800">
-                  <p className="text-sm font-medium text-white truncate">{user?.name}</p>
-                  <p className="text-xs text-gray-500 truncate">{user?.email}</p>
-                </div>
-                <Link
-                  to="/billing"
-                  onClick={() => setMenuOpen(false)}
-                  className="block px-4 py-2.5 text-sm text-gray-300 hover:bg-gray-800 transition-colors"
-                >
-                  Manage billing
-                </Link>
-                <button
-                  onClick={handleSignOut}
-                  disabled={signingOut}
-                  className="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50"
-                >
-                  {signingOut ? "Signing out..." : "Sign out"}
-                </button>
+          {menuOpenState && (
+            <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-gray-800 bg-gray-900 shadow-2xl">
+              <div className="border-b border-gray-800 px-4 py-3">
+                <p className="truncate text-sm font-medium text-white">{user?.name}</p>
+                <p className="truncate text-xs text-gray-500">{user?.email}</p>
               </div>
-            )}
-          </div>
+              <Link
+                to="/billing"
+                onClick={() => setMenuOpenState(false)}
+                className="block px-4 py-2.5 text-sm text-gray-300 transition-colors hover:bg-gray-800"
+              >
+                Manage billing
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="w-full px-4 py-2.5 text-left text-sm text-red-400 transition-colors hover:bg-red-500/10 disabled:opacity-50"
+              >
+                {signingOut ? "Signing out..." : "Log out"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>

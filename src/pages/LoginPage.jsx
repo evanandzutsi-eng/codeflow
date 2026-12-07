@@ -1,6 +1,7 @@
 // src/pages/LoginPage.jsx
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useSecureForm } from "../hooks/useSecureForm";
 
@@ -9,6 +10,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from || "/dashboard";
+  const [showPassword, setShowPassword] = useState(false);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -70,16 +72,28 @@ export default function LoginPage() {
                   Forgot password?
                 </Link>
               </div>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••"
-                {...register("password")}
-                className={`w-full px-4 py-3 bg-gray-800 border rounded-xl text-white placeholder-gray-500
-                  focus:outline-none focus:ring-2 focus:ring-violet-500 transition-colors
-                  ${touched.password && errors.password ? "border-red-500" : "border-gray-700"}`}
-              />
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  {...register("password")}
+                  className={`w-full px-4 py-3 pr-10 bg-gray-800 border rounded-xl text-white placeholder-gray-500
+                    focus:outline-none focus:ring-2 focus:ring-violet-500 transition-colors
+                    ${touched.password && errors.password ? "border-red-500" : "border-gray-700"}`}
+                />
+                <button
+                  type="button"
+                  tabIndex={0}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3 text-gray-400 transition-colors hover:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
               {touched.password && errors.password && (
                 <p id="password-error" className="mt-1.5 text-sm text-red-400">{errors.password}</p>
               )}

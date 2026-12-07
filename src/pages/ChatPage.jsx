@@ -1,6 +1,6 @@
 // src/pages/ChatPage.jsx
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useChat } from "../context/ChatContext";
 import { useAuth } from "../context/AuthContext";
 import { useBilling } from "../context/BillingContext";
@@ -21,60 +21,6 @@ const DOCUMENT_TYPES = [
   { id: "summary", label: "Summary", icon: "📌" },
 ];
 
-// ─── CONVERSATION SIDEBAR ITEM ────────────────────────────────────────────────
-function ConversationItem({ conversation, active, onClick, onDelete, onRename }) {
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(conversation.title);
-  const inputRef = useRef(null);
-
-  const handleRenameSubmit = () => {
-    if (title.trim() && title !== conversation.title) {
-      onRename(conversation._id, title.trim());
-    }
-    setEditing(false);
-  };
-
-  return (
-    <div
-      onClick={() => !editing && onClick(conversation._id)}
-      className={`group flex items-center gap-2 px-3 py-2.5 rounded-xl cursor-pointer transition-colors
-        ${active ? "bg-violet-600/20 border border-violet-500/30" : "hover:bg-gray-800 border border-transparent"}`}
-    >
-      <span className="text-lg flex-shrink-0">💬</span>
-      <div className="flex-1 min-w-0">
-        {editing ? (
-          <input
-            ref={inputRef}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={handleRenameSubmit}
-            onKeyDown={(e) => { if (e.key === "Enter") handleRenameSubmit(); if (e.key === "Escape") setEditing(false); }}
-            onClick={(e) => e.stopPropagation()}
-            autoFocus
-            className="w-full bg-gray-700 text-white text-sm px-2 py-0.5 rounded outline-none"
-          />
-        ) : (
-          <p className="text-sm text-gray-200 truncate">{conversation.title}</p>
-        )}
-        <p className="text-xs text-gray-500 mt-0.5">
-          {conversation.messageCount || 0} messages
-        </p>
-      </div>
-      {/* Actions — shown on hover */}
-      <div className="hidden group-hover:flex gap-1 flex-shrink-0">
-        <button onClick={(e) => { e.stopPropagation(); setEditing(true); }}
-          className="p-1 text-gray-400 hover:text-white rounded transition-colors" title="Rename">
-          ✏️
-        </button>
-        <button onClick={(e) => { e.stopPropagation(); onDelete(conversation._id); }}
-          className="p-1 text-gray-400 hover:text-red-400 rounded transition-colors" title="Delete">
-          🗑️
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // ─── MAIN CHAT PAGE ────────────────────────────────────────────────────────────
 const MODELS = [
   { id: "gpt-4o-mini", label: "GPT-4o Mini", cost: "1 credit/msg", badge: "Fast" },
@@ -83,22 +29,20 @@ const MODELS = [
 
 export default function ChatPage() {
   const { id: conversationId } = useParams();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, updateUser } = useAuth();
   const { syncCredits } = useBilling();
 
   const {
-    conversations, activeConversation, messages,
-    isStreaming, streamingContent, isLoadingMessages, isLoadingConversations,
+    activeConversation, messages,
+    isStreaming, streamingContent, isLoadingMessages,
     error,
     loadConversations, openConversation, startNewChat,
-    renameConversation, deleteConversation, sendMessage, stopStream,
+    sendMessage, stopStream,
   } = useChat();
 
   const [input, setInput] = useState("");
   const [model, setModel] = useState("gpt-4o-mini");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [docMode, setDocMode] = useState(false);
   const [docType, setDocType] = useState("cv");
   const [docTitle, setDocTitle] = useState("");
@@ -281,19 +225,6 @@ export default function ChatPage() {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
   };
 
-  const handleNewChat = () => {
-    // Clear the active thread immediately. The server conversation is created
-    // on the first message so it gets an auto-generated title.
-    startNewChat();
-    navigate("/chat");
-  };
-
-  const handleDelete = async (id) => {
-    if (!window.confirm("Delete this conversation?")) return;
-    await deleteConversation(id);
-    if (conversationId === id) navigate("/chat");
-  };
-
   const allMessages = [
     ...messages,
     ...(isStreaming && streamingContent
@@ -302,104 +233,34 @@ export default function ChatPage() {
   ];
 
   return (
-    <div className="flex h-screen bg-gray-950 text-white overflow-hidden">
-      {/* ── SIDEBAR ─────────────────────────────────────────────────────────── */}
-      <aside className={`${sidebarOpen ? "w-72" : "w-0"} flex-shrink-0 transition-all duration-300 overflow-hidden border-r border-gray-800 flex flex-col bg-gray-900`}>
-        <div className="p-4 border-b border-gray-800 flex items-center justify-between">
-          <span className="font-bold text-lg">⚡ CodeFlow</span>
-          <button onClick={handleNewChat}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-500 rounded-lg text-sm font-medium transition-colors">
-            + New
-          </button>
-        </div>
-
-        {/* Credits badge */}
-        <div className="px-4 py-3 border-b border-gray-800">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-400">Credits remaining</span>
-            <span className={`font-bold ${user?.credits <= 5 ? "text-red-400" : "text-violet-400"}`}>
-              {user?.credits ?? "—"}
-            </span>
-          </div>
-          {user?.credits <= 5 && (
-            <a href="/billing" className="mt-2 block text-xs text-center py-1.5 bg-violet-600/20 border border-violet-500/30 rounded-lg text-violet-400 hover:bg-violet-600/30 transition-colors">
-              Buy more credits →
-            </a>
-          )}
-        </div>
-
-        {/* Conversations list */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-1">
-          {isLoadingConversations ? (
-            <div className="flex items-center justify-center py-8">
-              <div className="animate-spin h-5 w-5 border-2 border-violet-500 border-t-transparent rounded-full" />
-            </div>
-          ) : conversations.length === 0 ? (
-            <div className="text-center py-8 text-gray-500 text-sm">
-              <p className="text-2xl mb-2">💬</p>
-              <p>No conversations yet</p>
-              <p className="text-xs mt-1">Start a new chat above</p>
-            </div>
-          ) : (
-            conversations.map((c) => (
-              <ConversationItem key={c._id} conversation={c}
-                active={c._id === (activeConversation?._id || conversationId)}
-                onClick={(id) => navigate(`/chat/${id}`)}
-                onDelete={handleDelete}
-                onRename={renameConversation}
-              />
-            ))
-          )}
-        </div>
-
-        {/* Sidebar footer nav */}
-        <div className="p-3 border-t border-gray-800 space-y-1">
-          {[
-            { href: "/image",   icon: "🖼️",  label: "Image Generation" },
-            { href: "/billing", icon: "💳",  label: "Billing & Credits" },
-            { href: "/profile", icon: "👤",  label: user?.name || "Profile" },
-          ].map((item) => (
-            <a key={item.href} href={item.href}
-              className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition-colors">
-              <span>{item.icon}</span> {item.label}
-            </a>
+    <div className="flex h-full flex-col bg-gray-950 text-white overflow-hidden">
+      {/* Top bar */}
+      <header className="flex items-center gap-3 px-4 py-3 border-b border-gray-800 bg-gray-900/50 backdrop-blur-sm">
+        <span className="text-sm font-medium text-gray-200 truncate flex-1">
+          {activeConversation?.title || "New conversation"}
+        </span>
+        <button
+          onClick={() => setDocMode((open) => !open)}
+          className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
+            docMode
+              ? "bg-violet-600 border-violet-500 text-white"
+              : "bg-gray-800 border-gray-700 text-gray-300 hover:border-violet-500/60 hover:text-violet-300"
+          }`}
+          title="Create a document"
+        >
+          📄 Create Document
+        </button>
+        {/* Model selector */}
+        <select value={model} onChange={(e) => setModel(e.target.value)}
+          className="text-xs bg-gray-800 border border-gray-700 text-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500">
+          {MODELS.map((m) => (
+            <option key={m.id} value={m.id}>{m.label} — {m.cost}</option>
           ))}
-        </div>
-      </aside>
+        </select>
+      </header>
 
-      {/* ── MAIN CONTENT ─────────────────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top bar */}
-        <header className="flex items-center gap-3 px-4 py-3 border-b border-gray-800 bg-gray-900/50 backdrop-blur-sm">
-          <button onClick={() => setSidebarOpen((o) => !o)}
-            className="p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
-            ☰
-          </button>
-          <span className="text-sm font-medium text-gray-200 truncate flex-1">
-            {activeConversation?.title || "New conversation"}
-          </span>
-          <button
-            onClick={() => setDocMode((open) => !open)}
-            className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
-              docMode
-                ? "bg-violet-600 border-violet-500 text-white"
-                : "bg-gray-800 border-gray-700 text-gray-300 hover:border-violet-500/60 hover:text-violet-300"
-            }`}
-            title="Create a document"
-          >
-            📄 Create Document
-          </button>
-          {/* Model selector */}
-          <select value={model} onChange={(e) => setModel(e.target.value)}
-            className="text-xs bg-gray-800 border border-gray-700 text-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500">
-            {MODELS.map((m) => (
-              <option key={m.id} value={m.id}>{m.label} — {m.cost}</option>
-            ))}
-          </select>
-        </header>
-
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto">
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto">
           {isLoadingMessages ? (
             <div className="flex items-center justify-center h-full">
               <div className="animate-spin h-8 w-8 border-2 border-violet-500 border-t-transparent rounded-full" />
@@ -602,7 +463,6 @@ export default function ChatPage() {
             </div>
           </div>
         </div>
-      </div>
     </div>
   );
 }
