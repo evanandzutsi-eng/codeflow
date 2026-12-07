@@ -1,5 +1,5 @@
 // src/pages/ChatPage.jsx
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useChat } from "../context/ChatContext";
 import { useAuth } from "../context/AuthContext";
@@ -8,6 +8,8 @@ import { documentApi } from "../utils/api";
 import { exportDocumentPdf } from "../utils/pdfExport";
 import MarkdownContent from "../components/MarkdownContent";
 import DocumentCard from "../components/DocumentCard";
+import VoiceInput from "../components/VoiceInput";
+import { getVoiceCapabilities } from "../hooks/useVoiceInput";
 
 const DOCUMENT_TYPES = [
   { id: "cv", label: "CV", icon: "📄" },
@@ -104,6 +106,17 @@ export default function ChatPage() {
   const [docLoading, setDocLoading] = useState(false);
   const [docError, setDocError] = useState(null);
   const [docCards, setDocCards] = useState([]);
+  const [voiceAutoSend, setVoiceAutoSend] = useState(() => {
+    try {
+      return localStorage.getItem("codeflow.voiceAutoSend") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [voiceResetKey, setVoiceResetKey] = useState(0);
+  const voiceCapabilities = useMemo(() => getVoiceCapabilities(), []);
+  const voiceBaseRef = useRef("");
+  const inputRef = useRef("");
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -123,11 +136,21 @@ export default function ChatPage() {
 
   // Auto-resize textarea
   useEffect(() => {
+    inputRef.current = input;
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
       textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 160) + "px";
     }
   }, [input]);
+
+  // Persist the auto-send preference between sessions.
+  useEffect(() => {
+    try {
+      localStorage.setItem("codeflow.voiceAutoSend", voiceAutoSend ? "1" : "0");
+    } catch {
+      // localStorage can be unavailable in private modes.
+    }
+  }, [voiceAutoSend]);
 
   // Pre-fill Document Mode from dashboard template links (?doc=cv&prompt=...).
   useEffect(() => {
@@ -144,11 +167,12 @@ export default function ChatPage() {
     }
   }, [searchParams]);
 
-  // Document cards are thread-local UI state. Clear them when the user opens
-  // another conversation so one thread's documents never leak into another.
+  // Document cards and voice notes are thread-local UI state. Clear them when
+  // the user opens another conversation so nothing leaks between threads.
   useEffect(() => {
     setDocCards([]);
     setDocError(null);
+    setVoiceResetKey((key) => key + 1);
   }, [conversationId]);
 
   const requestDocument = useCallback(
@@ -228,12 +252,30 @@ export default function ChatPage() {
     }
   }, []);
 
-  const handleSend = useCallback(async () => {
-    const text = input.trim();
+  const handleSend = useCallback(async (overrideText) => {
+    const source = typeof overrideText === "string" ? overrideText : input;
+    const text = source.trim();
     if (!text || isStreaming || isLoadingMessages) return;
+
     setInput("");
+    // Revoke any in-memory voice recording as soon as a message is sent.
+    setVoiceResetKey((key) => key + 1);
     await sendMessage(text, { model, conversationId: activeConversation?._id });
   }, [input, isStreaming, isLoadingMessages, sendMessage, model, activeConversation]);
+
+  const handleVoiceStart = useCallback(() => {
+    const existing = inputRef.current;
+    voiceBaseRef.current = existing.trim() ? `${existing.trimEnd()} ` : "";
+  }, []);
+
+  const handleVoiceTranscript = useCallback((transcript) => {
+    setInput(`${voiceBaseRef.current}${transcript}`);
+  }, []);
+
+  const handleVoiceAutoSubmit = useCallback((transcript) => {
+    const text = `${voiceBaseRef.current}${transcript}`.trim();
+    if (text) handleSend(text);
+  }, [handleSend]);
 
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
@@ -517,6 +559,14 @@ export default function ChatPage() {
                 className="flex-1 bg-transparent text-white placeholder-gray-500 text-sm resize-none
                   outline-none min-h-[24px] max-h-40 leading-relaxed disabled:opacity-50"
               />
+              <VoiceInput
+                onTranscript={handleVoiceTranscript}
+                onStart={handleVoiceStart}
+                onAutoSubmit={handleVoiceAutoSubmit}
+                autoSubmit={voiceAutoSend}
+                disabled={isStreaming || isLoadingMessages}
+                resetKey={voiceResetKey}
+              />
               {isStreaming ? (
                 <button onClick={stopStream}
                   className="flex-shrink-0 p-2 bg-red-600 hover:bg-red-500 text-white rounded-xl transition-colors"
@@ -524,7 +574,7 @@ export default function ChatPage() {
                   ⏹
                 </button>
               ) : (
-                <button onClick={handleSend} disabled={!input.trim() || isLoadingMessages}
+                <button onClick={() => handleSend()} disabled={!input.trim() || isLoadingMessages}
                   className="flex-shrink-0 p-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-40
                   disabled:cursor-not-allowed text-white rounded-xl transition-colors"
                   title="Send (Enter)">
@@ -532,9 +582,24 @@ export default function ChatPage() {
                 </button>
               )}
             </div>
-            <p className="text-xs text-gray-600 text-center mt-2">
-              Press Enter to send · Shift+Enter for new line · {user?.credits ?? 0} credits left
-            </p>
+            <div className="text-xs text-gray-600 text-center mt-2">
+              <span>Press Enter to send · Shift+Enter for new line · {user?.credits ?? 0} credits left</span>
+              {voiceCapabilities.speechRecognition && (
+                <button
+                  type="button"
+                  onClick={() => setVoiceAutoSend((value) => !value)}
+                  className={`ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 align-middle transition-colors ${
+                    voiceAutoSend
+                      ? "bg-violet-600/20 text-violet-300"
+                      : "text-gray-500 hover:text-gray-300"
+                  }`}
+                  title="Automatically send the transcribed text when you stop speaking"
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${voiceAutoSend ? "bg-violet-400" : "bg-gray-600"}`} />
+                  Auto-send {voiceAutoSend ? "on" : "off"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
