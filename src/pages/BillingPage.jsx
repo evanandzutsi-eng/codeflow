@@ -12,6 +12,27 @@ const PLAN_COLORS = {
 };
 const POPULAR = "pro";
 
+// Plan-value clarifier for PDF exports. The base feature list comes from the
+// billing API; these entries are appended (with de-duplication) so the
+// white-label difference is always visible in the pricing cards.
+const PDF_FEATURES = {
+  free: ["Branded PDF exports"],
+  starter: ["White-label PDFs (no CodeFlow branding)"],
+  pro: ["White-label PDFs (no CodeFlow branding)"],
+  enterprise: ["White-label PDFs (no CodeFlow branding)"],
+};
+
+function planFeatures(plan) {
+  const features = [...(plan.features || [])];
+  for (const extra of PDF_FEATURES[plan.id] || []) {
+    const exists = features.some(
+      (feature) => feature.toLowerCase() === extra.toLowerCase()
+    );
+    if (!exists) features.push(extra);
+  }
+  return features;
+}
+
 function UsageCard({ label, value, limit, unlimitedLabel = "Unlimited" }) {
   const unlimited = limit === null;
   const hasLimit = typeof limit === "number";
@@ -34,6 +55,7 @@ function PlanCard({ plan, currentPlan, billingCycle, onSelect, isProcessing }) {
   const monthlyPrice = billingCycle === "yearly"
     ? Math.round(price / 100 / 12)
     : Math.round(price / 100);
+  const features = planFeatures(plan);
 
   return (
     <div className={`relative rounded-2xl border p-6 flex flex-col gap-4 transition-all ${PLAN_COLORS[plan.id]}`}>
@@ -59,7 +81,7 @@ function PlanCard({ plan, currentPlan, billingCycle, onSelect, isProcessing }) {
       </div>
 
       <ul className="space-y-2 flex-1">
-        {(plan.features || []).map((f) => (
+        {(features || []).map((f) => (
           <li key={f} className="flex items-start gap-2 text-sm text-gray-300">
             <span className="text-green-400 mt-0.5 flex-shrink-0">✓</span>
             {f}

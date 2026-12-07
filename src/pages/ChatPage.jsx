@@ -236,11 +236,11 @@ export default function ChatPage() {
 
   const handleDownloadDocument = useCallback(async (doc) => {
     try {
-      await exportDocumentPdf(doc);
+      await exportDocumentPdf(doc, { plan: user?.plan });
     } catch (err) {
       setDocError(err.message || "Could not export PDF.");
     }
-  }, []);
+  }, [user?.plan]);
 
   const handleDeleteDocumentCard = useCallback(async (doc) => {
     if (!window.confirm("Delete this document?")) return;

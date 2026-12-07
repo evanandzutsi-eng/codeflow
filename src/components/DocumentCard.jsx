@@ -4,6 +4,8 @@
 // PDF exporter falls back to markdown when structuredContent is cleared.
 
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import MarkdownContent from "./MarkdownContent";
 
 const DOC_ICONS = {
@@ -72,6 +74,9 @@ function StructuredPreview({ content }) {
 }
 
 export default function DocumentCard({ doc, onDownload, onRegenerate, onUpdate, onDelete }) {
+  const { user } = useAuth();
+  const plan = user?.plan || "free";
+  const isPaid = Boolean(plan && plan !== "free");
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(doc.title || "");
   const [draftMarkdown, setDraftMarkdown] = useState(doc.markdownContent || "");
@@ -104,9 +109,19 @@ export default function DocumentCard({ doc, onDownload, onRegenerate, onUpdate, 
             </p>
           </div>
         </div>
-        <span className="text-xs text-violet-300 bg-violet-600/20 px-2 py-0.5 rounded-full flex-shrink-0">
-          Document
-        </span>
+        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+          <span className="text-xs text-violet-300 bg-violet-600/20 px-2 py-0.5 rounded-full">
+            Document
+          </span>
+          {isPaid && (
+            <span
+              className="text-[11px] font-medium text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full"
+              title="PDFs export without any CodeFlow branding"
+            >
+              White-label PDF
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="max-h-80 overflow-y-auto px-4 py-4">
@@ -142,6 +157,14 @@ export default function DocumentCard({ doc, onDownload, onRegenerate, onUpdate, 
         >
           🗑️ Delete
         </button>
+        {!isPaid && (
+          <p className="w-full text-[11px] leading-relaxed text-gray-500">
+            Includes CodeFlow branding —{" "}
+            <Link to="/billing" className="text-violet-400 hover:text-violet-300">
+              upgrade for white-label PDFs
+            </Link>
+          </p>
+        )}
       </div>
 
       {editing && (
