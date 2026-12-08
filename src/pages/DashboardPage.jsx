@@ -9,7 +9,8 @@ import { useAuth } from "../context/AuthContext";
 import { useChat } from "../context/ChatContext";
 import { useImage } from "../context/ImageContext";
 import { useBilling } from "../context/BillingContext";
-import { documentApi } from "../utils/api";
+import { documentApi, bridgeApi } from "../utils/api";
+import ConfirmModal from "../components/ConfirmModal";
 import {
   DASHBOARD_FORMAT_GROUPS,
   exportDocument,
@@ -81,6 +82,14 @@ const DOC_ICONS = {
   summary: "📌",
 };
 
+const BRIDGE_ICONS = {
+  telegram: "✈️",
+  discord: "🎮",
+  extension: "🧩",
+  vscode: "🛠️",
+  mcp: "🔌",
+};
+
 function timeAgo(value) {
   if (!value) return "";
   const diff = Date.now() - new Date(value).getTime();
@@ -121,6 +130,14 @@ export default function DashboardPage() {
   const [zipping, setZipping] = useState(false);
   const [exportingDoc, setExportingDoc] = useState("");
   const [exportNotice, setExportNotice] = useState("");
+  const [bridges, setBridges] = useState([]);
+  const [bridgeCode, setBridgeCode] = useState("");
+  const [bridgeExpiresAt, setBridgeExpiresAt] = useState(null);
+  const [bridgeBusy, setBridgeBusy] = useState("");
+  const [bridgeError, setBridgeError] = useState("");
+  const [bridgeNotice, setBridgeNotice] = useState("");
+  const [codeCopied, setCodeCopied] = useState(false);
+  const [bridgeUnlinkTarget, setBridgeUnlinkTarget] = useState(null);
 
   useEffect(() => {
     loadConversations();
@@ -209,6 +226,73 @@ export default function DashboardPage() {
     }
   };
 
+  useEffect(() => {
+    let active = true;
+    bridgeApi
+      .list()
+      .then(({ data }) => {
+        if (active) setBridges(data?.data?.bridges || []);
+      })
+      .catch(() => {
+        if (active) setBridges([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleGenerateBridgeCode = async () => {
+    if (bridgeBusy) return;
+    setBridgeError("");
+    setBridgeNotice("");
+    setBridgeBusy("code");
+    try {
+      const { data } = await bridgeApi.createCode();
+      const payload = data?.data || {};
+      setBridgeCode(payload.code || "");
+      setBridgeExpiresAt(payload.expiresAt || null);
+      if (Array.isArray(payload.bridges)) setBridges(payload.bridges);
+      else {
+        const refreshed = await bridgeApi.list();
+        setBridges(refreshed?.data?.data?.bridges || []);
+      }
+      setCodeCopied(false);
+    } catch (err) {
+      setBridgeError(err?.response?.data?.error || err?.message || "Could not generate a linking code.");
+    } finally {
+      setBridgeBusy("");
+    }
+  };
+
+  const handleCopyBridgeCode = async () => {
+    if (!bridgeCode) return;
+    setBridgeError("");
+    try {
+      await navigator.clipboard.writeText(bridgeCode);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 1800);
+    } catch {
+      setBridgeError("Copy failed. Select the code and copy it manually.");
+    }
+  };
+
+  const handleUnlinkBridge = async (bridgeId) => {
+    if (!bridgeId || bridgeBusy) return;
+    setBridgeError("");
+    setBridgeNotice("");
+    setBridgeBusy(bridgeId);
+    try {
+      await bridgeApi.remove(bridgeId);
+      setBridges((prev) => prev.filter((bridge) => bridge.id !== bridgeId));
+      setBridgeNotice("Bridge unlinked.");
+      setBridgeUnlinkTarget(null);
+    } catch (err) {
+      setBridgeError(err?.response?.data?.error || err?.message || "Could not unlink this bridge.");
+    } finally {
+      setBridgeBusy("");
+    }
+  };
+
   const openDocumentTemplate = (template) => {
     const params = new URLSearchParams({ doc: template.id, prompt: template.prompt });
     navigate(`/chat?${params.toString()}`);
@@ -272,6 +356,127 @@ export default function DashboardPage() {
             hint={usage?.creditsUsed ? `${usage.creditsUsed} used` : undefined}
           />
         </div>
+
+        {/* Connected Bridges */}
+        <section className="mb-10 rounded-2xl border border-gray-800 bg-gray-900 p-5">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Connected Bridges (Telegram &amp; More)</h2>
+              <p className="mt-1 text-xs text-gray-500">
+                Chat with CodeFlow in Telegram using your own credits and saved history. Every message
+                keeps the same writing style as the web app.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleGenerateBridgeCode}
+              disabled={bridgeBusy === "code"}
+              className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {bridgeBusy === "code"
+                ? "Generating"
+                : bridgeCode
+                  ? "Generate new code"
+                  : "Generate Telegram code"}
+            </button>
+          </div>
+
+          {bridgeError && (
+            <p className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {bridgeError}
+            </p>
+          )}
+          {bridgeNotice && (
+            <p className="mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+              {bridgeNotice}
+            </p>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                One-time linking code
+              </p>
+              {bridgeCode ? (
+                <>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <code className="rounded-lg bg-violet-500/10 px-3 py-1.5 text-xl font-bold tracking-[0.18em] text-violet-300">
+                      {bridgeCode}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyBridgeCode}
+                      className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-200 transition-colors hover:border-violet-500/60 hover:text-violet-300"
+                    >
+                      {codeCopied ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="mt-3 text-xs text-gray-400">
+                    Send <code className="text-violet-300">/link {bridgeCode}</code> to the CodeFlow bot
+                    in Telegram.
+                    {bridgeExpiresAt
+                      ? ` Valid until ${new Date(bridgeExpiresAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}.`
+                      : " The code expires in 10 minutes."}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-sm text-gray-400">
+                  Generate a code, then send <code className="text-violet-300">/link CF-XXXXXX</code> to
+                  the CodeFlow bot in Telegram.
+                </p>
+              )}
+              <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
+                Never type your CodeFlow password in Telegram. The one-time code is the only
+                credential the bot needs, and it stops working after one use.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                Linked accounts
+              </p>
+              {bridges.length === 0 ? (
+                <p className="mt-2 text-sm text-gray-400">No bridges connected yet.</p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {bridges.map((bridge) => (
+                    <div
+                      key={bridge.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-gray-900 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-gray-200">
+                          <span className="mr-1">{BRIDGE_ICONS[bridge.platform] || "🔗"}</span>
+                          {bridge.platformLabel}
+                          {bridge.externalUsername ? ` · @${bridge.externalUsername}` : ""}
+                        </p>
+                        <p className="truncate text-[11px] text-gray-500">
+                          {bridge.preferredModelLabel} · linked{" "}
+                          {new Date(bridge.linkedAt).toLocaleDateString("en-GB")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBridgeUnlinkTarget(bridge)}
+                        disabled={bridgeBusy === bridge.id}
+                        className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {bridgeBusy === bridge.id ? "Unlinking" : "Unlink"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="mt-3 text-[11px] text-gray-500">
+                Discord, browser extension, VS Code, and MCP links use the same BridgeLink records and
+                will appear here as they launch.
+              </p>
+            </div>
+          </div>
+        </section>
 
         {/* Templates */}
         <section className="mb-10">
@@ -471,6 +676,27 @@ export default function DashboardPage() {
           </section>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(bridgeUnlinkTarget)}
+        variant="danger"
+        title="Unlink this bridge?"
+        message={
+          bridgeUnlinkTarget
+            ? `${bridgeUnlinkTarget.platformLabel}${
+                bridgeUnlinkTarget.externalUsername
+                  ? ` (@${bridgeUnlinkTarget.externalUsername})`
+                  : ""
+              } will stop using your CodeFlow credits and history. Your web account stays unchanged.`
+            : ""
+        }
+        confirmLabel="Unlink"
+        loading={bridgeBusy === bridgeUnlinkTarget?.id}
+        onConfirm={() => handleUnlinkBridge(bridgeUnlinkTarget?.id)}
+        onClose={() => {
+          if (!bridgeBusy) setBridgeUnlinkTarget(null);
+        }}
+      />
     </div>
   );
 }

@@ -240,6 +240,13 @@ export const documentApi = {
   remove: (id) => api.delete(`/documents/${id}`),
 };
 
+// ─── BRIDGES ──────────────────────────────────────────────────────────────────
+export const bridgeApi = {
+  list: () => api.get("/bridges"),
+  createCode: () => api.post("/bridges/code"),
+  remove: (id) => api.delete(`/bridges/${id}`),
+};
+
 // ─── BILLING ──────────────────────────────────────────────────────────────────
 export const billingApi = {
   getPlans: () => api.get("/billing/plans"),
