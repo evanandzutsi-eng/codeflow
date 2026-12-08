@@ -4,6 +4,7 @@
   "version": "2.0.0",
   "type": "module",
   "description": "CodeFlow — AI-Powered Code Generation Platform",
+  "author": "GeorgeDev <https://george-andzutsi.vercel.app/>",
   "scripts": {
     "dev": "vite",
     "dev:server": "node --watch server/index.js",

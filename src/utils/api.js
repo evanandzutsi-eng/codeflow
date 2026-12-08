@@ -129,6 +129,9 @@ api.interceptors.response.use(
     );
     normalized.code = error.response?.data?.code;
     normalized.status = error.response?.status;
+    normalized.retryAfter = error.response?.data?.retryAfter;
+    normalized.required = error.response?.data?.required;
+    normalized.credits = error.response?.data?.credits;
     normalized.details = error.response?.data?.details;
     return Promise.reject(normalized);
   }
@@ -146,6 +149,7 @@ export const authApi = {
 
 // ─── CHAT ─────────────────────────────────────────────────────────────────────
 export const chatApi = {
+  getModels: () => api.get("/chat/models"),
   getConversations: (params) => api.get("/chat/conversations", { params }),
   createConversation: (data) => api.post("/chat/conversations", data),
   getConversation: (id) => api.get(`/chat/conversations/${id}`),
@@ -224,6 +228,7 @@ export const imageApi = {
   generate: (data) => api.post("/image/generate", data),
   getHistory: (params) => api.get("/image/history", { params }),
   deleteImage: (id) => api.delete(`/image/${id}`),
+  cleanupPlaceholders: (params) => api.delete("/image/cleanup-placeholders", { params }),
 };
 
 // ─── DOCUMENTS ────────────────────────────────────────────────────────────────

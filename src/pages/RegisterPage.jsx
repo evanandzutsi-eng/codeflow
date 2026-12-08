@@ -191,6 +191,19 @@ export default function RegisterPage() {
               Sign in
             </Link>
           </p>
+
+          <p className="text-center mt-5 text-[11px] text-gray-600">
+            &copy; {new Date().getFullYear()}{" "}
+            <a
+              href="https://george-andzutsi.vercel.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-500 transition-colors hover:text-violet-400"
+            >
+              GeorgeDev
+            </a>
+            . All rights reserved.
+          </p>
         </div>
       </div>
     </div>

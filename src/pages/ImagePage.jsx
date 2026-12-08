@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { useImage } from "../context/ImageContext";
 import { useAuth } from "../context/AuthContext";
 import api from "../utils/api";
+import ConfirmModal from "../components/ConfirmModal";
 
 const SIZES = [
   { id: "1024x1024", label: "Square 1:1",     icon: "⬛" },
@@ -27,7 +28,10 @@ const STYLES = [
 export default function ImagePage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const { images, isGenerating, isLoadingHistory, error, generateImage, loadHistory, deleteImage } = useImage();
+  const {
+    images, isGenerating, isLoadingHistory, error,
+    generateImage, loadHistory, deleteImage, cleanupPlaceholders,
+  } = useImage();
 
   const [prompt, setPrompt]           = useState("");
   const [size, setSize]               = useState("1024x1024");
@@ -40,6 +44,10 @@ export default function ImagePage() {
   const [selectedModel, setSelectedModel] = useState("");
   const [lightbox, setLightbox]       = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [notice, setNotice]           = useState("");
+  const [cleaning, setCleaning]       = useState(false);
+  const [cleanupStage, setCleanupStage] = useState(null);
+  const [cleanupMessage, setCleanupMessage] = useState("");
 
   useEffect(() => {
     loadHistory();
@@ -69,16 +77,24 @@ export default function ImagePage() {
 
   const currentProvider = providers.find((p) => p.id === selectedModel);
   const isPaid = ["starter", "pro", "enterprise"].includes(user?.plan);
-  const isPollinations = currentProvider?.provider === "pollinations";
-  // Pollinations serves one free image per 15 seconds; the backend rejects
-  // batches, so the UI keeps the count at 1 for those models.
-  const effectiveN = isPollinations ? 1 : n;
-  const creditCost = selectedModel === "dalle3" ? effectiveN * (quality === "hd" ? 4 : 2) : effectiveN * 1;
+  const isOpenAISelected = currentProvider?.provider === "openai";
+  const hasOpenAIProvider = providers.some((p) => p.provider === "openai");
+  const hasHFProvider = providers.some((p) => p.provider === "huggingface");
+  // Free providers (Hugging Face / Pollinations) generate one image at a time;
+  // the backend rejects batches for them.
+  const effectiveN = isOpenAISelected ? n : 1;
+  const creditCost = isOpenAISelected ? effectiveN * (quality === "hd" ? 4 : 2) : effectiveN * 1;
   const canGenerate = prompt.trim().length >= 3 && !isGenerating && (user?.credits ?? 0) >= creditCost && selectedModel;
+  const providerTagline = hasOpenAIProvider
+    ? "OpenAI Images · premium quality, no shared-IP rate limits"
+    : hasHFProvider
+      ? "Hugging Face FLUX (free) with Pollinations fallback"
+      : "Powered by Pollinations AI (free)";
 
   useEffect(() => {
-    if (isPollinations && n > 1) setN(1);
-  }, [isPollinations, n]);
+    if (!isOpenAISelected && n > 1) setN(1);
+    if (!isOpenAISelected && quality !== "standard") setQuality("standard");
+  }, [isOpenAISelected, n, quality]);
 
   const buildPayload = (overrides = {}) => {
     const payload = {
@@ -100,8 +116,16 @@ export default function ImagePage() {
 
   const handleGenerate = async () => {
     if (!canGenerate) return;
+    setNotice("");
     const result = await generateImage(buildPayload());
-    if (result.success) setPrompt("");
+    if (result.success) {
+      setPrompt("");
+      if (result.fallback) {
+        setNotice(
+          "OpenAI was unavailable, so a free provider generated the remaining image(s)."
+        );
+      }
+    }
   };
 
   const handleRegenerate = async (img) => {
@@ -109,11 +133,16 @@ export default function ImagePage() {
     const pollinationsModel = (img.provider || "")
       .replace("pollinations-", "")
       .replace("-fallback", "");
-    const model = img.provider === "openai"
-      ? "dalle3"
-      : (img.provider || "").startsWith("pollinations-")
-        ? (pollinationsModel === "fallback" || !pollinationsModel ? "flux" : pollinationsModel)
-        : selectedModel;
+    let model;
+    if (img.provider === "openai") {
+      model = "dalle3";
+    } else if ((img.provider || "").startsWith("huggingface-")) {
+      model = "hf-flux";
+    } else if ((img.provider || "").startsWith("pollinations-")) {
+      model = pollinationsModel === "fallback" || !pollinationsModel ? "flux" : pollinationsModel;
+    } else {
+      model = selectedModel;
+    }
 
     const result = await generateImage({
       prompt: img.prompt,
@@ -134,14 +163,44 @@ export default function ImagePage() {
     if (lightbox?._id === id) setLightbox(null);
   };
 
+  const handleCleanup = () => {
+    if (!cleaning) setCleanupStage("start");
+  };
+
+  const runCleanup = async (force) => {
+    if (cleaning) return;
+    setCleanupStage(null);
+    setCleaning(true);
+    setCleanupMessage("");
+
+    const result = await cleanupPlaceholders({ force });
+    setCleaning(false);
+    if (!result.success) return;
+
+    const more = result.timedOut ? " Run cleanup again to check the rest." : "";
+    const forceNote = result.forced ? " (force mode)" : "";
+    setCleanupMessage(
+      `Checked ${result.scanned} image${result.scanned === 1 ? "" : "s"}${forceNote} · removed ${result.removed} · refunded ${result.refundedCredits} credit${result.refundedCredits === 1 ? "" : "s"}.${more}`
+    );
+
+    // A legacy placeholder URL that is rate-limited right now cannot be
+    // byte-verified. Offer an explicit force pass in that case.
+    if (!force && result.removed === 0) setCleanupStage("force");
+  };
+
   return (
     <div className="min-h-full bg-gray-950 text-white">
       <div className="max-w-5xl mx-auto px-4 py-10">
         <div className="mb-8">
           <h1 className="text-3xl font-bold">🖼️ AI Image Generation</h1>
           <p className="text-gray-400 mt-1">
-            {isPaid ? "DALL-E 3 + Pollinations AI" : "Powered by Pollinations AI (free)"} · {user?.credits ?? 0} credits remaining
+            {providerTagline} · {user?.credits ?? 0} credits remaining
           </p>
+          {isPaid && !hasOpenAIProvider && (
+            <p className="text-xs text-amber-400/80 mt-1">
+              Paid plan active. Add OPENAI_API_KEY on the server to unlock OpenAI Images.
+            </p>
+          )}
         </div>
 
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 mb-8">
@@ -175,8 +234,10 @@ export default function ImagePage() {
             {currentProvider && (
               <p className="text-xs text-gray-500 mt-2">
                 {currentProvider.provider === "openai"
-                  ? "🔥 OpenAI DALL-E 3 — premium quality"
-                  : "✨ Pollinations AI — free, unlimited"}
+                  ? "🔥 OpenAI Images — premium quality, no shared-IP rate limits"
+                  : currentProvider.provider === "huggingface"
+                    ? "🤗 Hugging Face — free primary, Pollinations fallback"
+                    : "✨ Pollinations AI — free fallback"}
               </p>
             )}
           </div>
@@ -197,18 +258,18 @@ export default function ImagePage() {
               </div>
             </div>
 
-            {/* Quality (only for DALL-E) */}
+            {/* Quality (only for OpenAI) */}
             <div>
               <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
-                Quality {selectedModel !== "dalle3" && <span className="text-gray-600 normal-case">(DALL-E only)</span>}
+                Quality {!isOpenAISelected && <span className="text-gray-600 normal-case">(OpenAI only)</span>}
               </label>
               <div className="space-y-2">
                 {QUALITY.map((q) => (
                   <button key={q.id} onClick={() => setQuality(q.id)}
-                    disabled={selectedModel !== "dalle3"}
+                    disabled={!isOpenAISelected}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors
                       disabled:opacity-40 disabled:cursor-not-allowed
-                      ${quality === q.id && selectedModel === "dalle3" ? "bg-violet-600/20 border border-violet-500/50 text-violet-300" : "bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-600"}`}>
+                      ${quality === q.id && isOpenAISelected ? "bg-violet-600/20 border border-violet-500/50 text-violet-300" : "bg-gray-800 border border-gray-700 text-gray-300 hover:border-gray-600"}`}>
                     <span>{q.label}</span>
                     <span className="text-xs text-gray-500">{q.cost}</span>
                   </button>
@@ -222,16 +283,16 @@ export default function ImagePage() {
               <div className="flex gap-2">
                 {[1, 2, 3, 4].map((num) => (
                   <button key={num} onClick={() => setN(num)}
-                    disabled={isPollinations && num > 1}
+                    disabled={!isOpenAISelected && num > 1}
                     className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed
                       ${n === num ? "bg-violet-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700"}`}>
                     {num}
                   </button>
                 ))}
               </div>
-              {isPollinations && (
+              {!isOpenAISelected && (
                 <p className="text-xs text-amber-400/80 mt-2">
-                  Free Pollinations: one image per 15 seconds.
+                  Free providers generate one image at a time.
                 </p>
               )}
             </div>
@@ -295,6 +356,9 @@ export default function ImagePage() {
           {error && (
             <div className="mt-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-400">{error}</div>
           )}
+          {notice && (
+            <div className="mt-4 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-sm text-amber-300">{notice}</div>
+          )}
         </div>
 
         {/* Gallery */}
@@ -309,7 +373,20 @@ export default function ImagePage() {
           </div>
         ) : (
           <>
-            <h2 className="text-xl font-semibold mb-4">Your gallery ({images.length})</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 className="text-xl font-semibold">Your gallery ({images.length})</h2>
+              <button
+                type="button"
+                onClick={handleCleanup}
+                disabled={cleaning}
+                className="px-3 py-2 rounded-xl border border-gray-700 bg-gray-900 text-xs font-medium text-gray-300 transition-colors hover:border-violet-500/60 hover:text-violet-300 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {cleaning ? "Checking gallery..." : "Clean up placeholders"}
+              </button>
+            </div>
+            {cleanupMessage && (
+              <p className="text-xs text-green-400 mb-4">{cleanupMessage}</p>
+            )}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {images.map((img) => (
                 <div key={img._id} className="group relative aspect-square rounded-xl overflow-hidden bg-gray-800 cursor-pointer"
@@ -363,18 +440,31 @@ export default function ImagePage() {
       )}
 
       {/* Delete confirm */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 max-w-sm w-full shadow-2xl">
-            <h3 className="font-bold text-lg mb-2">Delete image?</h3>
-            <p className="text-sm text-gray-400 mb-5">This will permanently remove the image.</p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteConfirm(null)} className="flex-1 py-2.5 bg-gray-800 hover:bg-gray-700 rounded-xl text-sm">Cancel</button>
-              <button onClick={() => handleDelete(deleteConfirm)} className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 rounded-xl text-sm">Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={Boolean(deleteConfirm)}
+        variant="danger"
+        title="Delete image?"
+        message="This will permanently remove the image."
+        confirmLabel="Delete"
+        onConfirm={() => handleDelete(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+      />
+
+      {/* Cleanup confirm */}
+      <ConfirmModal
+        open={Boolean(cleanupStage)}
+        variant={cleanupStage === "force" ? "danger" : "primary"}
+        title={cleanupStage === "force" ? "Force cleanup?" : "Clean up placeholders?"}
+        message={
+          cleanupStage === "force"
+            ? "No byte-verified placeholders were found. Force-remove images whose stored URL currently returns a rate-limit response? Their credits will be refunded."
+            : "Check your gallery for rate-limit placeholder images? Any placeholders found will be removed and their credits refunded."
+        }
+        confirmLabel={cleanupStage === "force" ? "Force remove" : "Check gallery"}
+        loading={cleaning}
+        onConfirm={() => runCleanup(cleanupStage === "force")}
+        onClose={() => { if (!cleaning) setCleanupStage(null); }}
+      />
     </div>
   );
 }

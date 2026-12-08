@@ -19,6 +19,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useBilling } from "../context/BillingContext";
 import { useChat } from "../context/ChatContext";
+import ConfirmModal from "./ConfirmModal";
 
 const NAV_LINKS = [
   { label: "Chat", href: "/chat", icon: MessageSquare },
@@ -107,6 +108,8 @@ export default function AppSidebar({ open = false, onClose = () => {} }) {
   const location = useLocation();
   const chatMatch = useMatch("/chat/:id");
   const [signingOut, setSigningOut] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const onChatRoute = isActivePath(location.pathname, "/chat");
   const remaining = user?.credits ?? credits ?? 0;
@@ -143,10 +146,22 @@ export default function AppSidebar({ open = false, onClose = () => {} }) {
     onClose();
   };
 
-  const handleDeleteConversation = async (id) => {
-    if (!window.confirm("Delete this conversation?")) return;
-    await deleteConversation(id);
-    if (chatMatch?.params?.id === id) navigate("/chat");
+  const handleDeleteConversation = (id) => {
+    const target = conversations.find((conversation) => conversation._id === id) || { _id: id };
+    setDeleteTarget(target);
+  };
+
+  const confirmDeleteConversation = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const id = deleteTarget._id;
+      await deleteConversation(id);
+      if (chatMatch?.params?.id === id) navigate("/chat");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -308,8 +323,36 @@ export default function AppSidebar({ open = false, onClose = () => {} }) {
             <LogOut className="h-4 w-4" />
             {signingOut ? "Signing out..." : "Log out"}
           </button>
+
+          <p className="mt-3 text-center text-[11px] text-gray-600">
+            &copy; {new Date().getFullYear()}{" "}
+            <a
+              href="https://george-andzutsi.vercel.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-gray-500 transition-colors hover:text-violet-400"
+            >
+              GeorgeDev
+            </a>
+            . All rights reserved.
+          </p>
         </div>
       </aside>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title="Delete conversation?"
+        message={
+          deleteTarget?.title
+            ? `"${deleteTarget.title}" and its messages will be permanently removed.`
+            : "This conversation and its messages will be permanently removed."
+        }
+        confirmLabel="Delete"
+        loading={deleting}
+        onConfirm={confirmDeleteConversation}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+      />
     </>
   );
 }

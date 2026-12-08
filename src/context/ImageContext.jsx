@@ -38,6 +38,14 @@ function imageReducer(state, action) {
       };
     case "DELETE_IMAGE":
       return { ...state, images: state.images.filter((img) => img._id !== action.payload) };
+    case "CLEANUP_IMAGES":
+      return {
+        ...state,
+        images: state.images.filter(
+          (img) => !action.payload.removedIds?.includes(String(img._id))
+        ),
+        error: null,
+      };
     case "SET_ERROR":
       return { ...state, error: action.payload, isGenerating: false };
     case "CLEAR_ERROR":
@@ -61,7 +69,11 @@ export function ImageProvider({ children }) {
       dispatch({ type: "GENERATION_SUCCESS", payload: data.data.images });
       updateUser({ credits: data.data.creditsRemaining });
       syncCredits(data.data.creditsRemaining);
-      return { success: true, images: data.data.images };
+      return {
+        success: true,
+        images: data.data.images,
+        fallback: Boolean(data.data.fallback),
+      };
     } catch (err) {
       const errorMsg =
         err.code === "CONTENT_POLICY_VIOLATION"
@@ -95,11 +107,26 @@ export function ImageProvider({ children }) {
     }
   }, []);
 
+  const cleanupPlaceholders = useCallback(async ({ force = false } = {}) => {
+    dispatch({ type: "CLEAR_ERROR" });
+    try {
+      const { data } = await imageApi.cleanupPlaceholders({ force });
+      const result = data.data;
+      dispatch({ type: "CLEANUP_IMAGES", payload: result });
+      updateUser({ credits: result.creditsRemaining });
+      syncCredits(result.creditsRemaining);
+      return { success: true, ...result };
+    } catch (err) {
+      dispatch({ type: "SET_ERROR", payload: err.message });
+      return { success: false, error: err.message };
+    }
+  }, [updateUser, syncCredits]);
+
   const clearError = useCallback(() => dispatch({ type: "CLEAR_ERROR" }), []);
 
   return (
     <ImageContext.Provider
-      value={{ ...state, generateImage, loadHistory, deleteImage, clearError }}
+      value={{ ...state, generateImage, loadHistory, deleteImage, cleanupPlaceholders, clearError }}
     >
       {children}
     </ImageContext.Provider>

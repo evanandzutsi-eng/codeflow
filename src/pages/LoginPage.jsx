@@ -133,6 +133,19 @@ export default function LoginPage() {
               Create one free
             </Link>
           </p>
+
+          <p className="text-center mt-6 text-[11px] text-gray-600">
+            &copy; {new Date().getFullYear()}{" "}
+            <a
+              href="https://george-andzutsi.vercel.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-500 transition-colors hover:text-violet-400"
+            >
+              GeorgeDev
+            </a>
+            . All rights reserved.
+          </p>
         </div>
       </div>
     </div>

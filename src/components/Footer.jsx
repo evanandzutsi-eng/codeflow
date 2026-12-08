@@ -140,7 +140,16 @@ export default function Footer() {
         <div className={`pt-8 border-t ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
           <div className="flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
             <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-              &copy; {new Date().getFullYear()} CodeFlow. All rights reserved.
+              &copy; {new Date().getFullYear()}{' '}
+              <a
+                href="https://george-andzutsi.vercel.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-violet-400 hover:text-violet-300 transition-colors"
+              >
+                GeorgeDev
+              </a>
+              . All rights reserved.
             </p>
             <span className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>Made with ❤️ for developers</span>
           </div>
