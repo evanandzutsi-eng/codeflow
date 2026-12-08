@@ -185,7 +185,7 @@ function slugify(value) {
   return slug || "document";
 }
 
-export async function exportDocumentPdf(doc, { plan = "free", whiteLabel } = {}) {
+async function createDocumentPdf(doc, { plan = "free", whiteLabel } = {}) {
   const normalizedPlan = String(plan || "free").toLowerCase();
   // Paid subscribers (starter / pro / enterprise) get a fully white-label PDF.
   // Callers may override explicitly with `whiteLabel`.
@@ -306,5 +306,17 @@ export async function exportDocumentPdf(doc, { plan = "free", whiteLabel } = {})
   }
 
   drawFooter(pdf, { branded });
-  pdf.save(`${slugify(title)}.pdf`);
+  return { pdf, filename: `${slugify(title)}.pdf` };
+}
+
+// Returns the PDF bytes so it can be bundled into a ZIP without a second save.
+export async function buildDocumentPdfBytes(doc, options = {}) {
+  const { pdf, filename } = await createDocumentPdf(doc, options);
+  return { bytes: new Uint8Array(pdf.output("arraybuffer")), filename };
+}
+
+// Browser download entry point used by the existing Download PDF button.
+export async function exportDocumentPdf(doc, options = {}) {
+  const { pdf, filename } = await createDocumentPdf(doc, options);
+  pdf.save(filename);
 }

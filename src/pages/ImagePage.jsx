@@ -5,6 +5,7 @@ import { useImage } from "../context/ImageContext";
 import { useAuth } from "../context/AuthContext";
 import api from "../utils/api";
 import ConfirmModal from "../components/ConfirmModal";
+import { IMAGE_CONVERT_FORMATS, downloadConvertedImage } from "../utils/imageConvert";
 
 const SIZES = [
   { id: "1024x1024", label: "Square 1:1",     icon: "⬛" },
@@ -48,6 +49,8 @@ export default function ImagePage() {
   const [cleaning, setCleaning]       = useState(false);
   const [cleanupStage, setCleanupStage] = useState(null);
   const [cleanupMessage, setCleanupMessage] = useState("");
+  const [convertMenu, setConvertMenu] = useState(null);
+  const [converting, setConverting] = useState("");
 
   useEffect(() => {
     loadHistory();
@@ -161,6 +164,21 @@ export default function ImagePage() {
     await deleteImage(id);
     setDeleteConfirm(null);
     if (lightbox?._id === id) setLightbox(null);
+  };
+
+  const handleConvert = async (img, format) => {
+    if (converting) return;
+    setConvertMenu(null);
+    setNotice("");
+    setConverting(`${img._id}:${format}`);
+    const result = await downloadConvertedImage(img.url, format, { filename: img.prompt });
+    setConverting("");
+    if (!result.success) {
+      setNotice(result.error);
+      return;
+    }
+    const sizeKb = Math.max(1, Math.round(result.size / 1024));
+    setNotice(`Free conversion · ${result.filename} · ${sizeKb} KB · 0 credits`);
   };
 
   const handleCleanup = () => {
@@ -398,6 +416,9 @@ export default function ImagePage() {
                         onClick={(e) => e.stopPropagation()}
                         className="p-1.5 bg-gray-900/80 hover:bg-violet-600 rounded-lg text-white text-sm transition-colors"
                         title="Download image">⬇</a>
+                      <button onClick={(e) => { e.stopPropagation(); setConvertMenu(convertMenu === img._id ? null : img._id); }}
+                        className="p-1.5 bg-gray-900/80 hover:bg-emerald-600 rounded-lg text-white text-sm transition-colors"
+                        title="Convert format (free, 0 credits)">⇄</button>
                       <button onClick={(e) => { e.stopPropagation(); handleRegenerate(img); }}
                         className="p-1.5 bg-gray-900/80 hover:bg-violet-600 rounded-lg text-white text-sm transition-colors"
                         title="Regenerate with same settings">↻</button>
@@ -406,6 +427,29 @@ export default function ImagePage() {
                     </div>
                     <p className="text-xs text-gray-200 line-clamp-2">{img.prompt}</p>
                   </div>
+                  {convertMenu === img._id && (
+                    <div
+                      className="absolute inset-x-2 bottom-2 z-20 rounded-xl border border-gray-700 bg-gray-900/95 p-2 shadow-2xl"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
+                        Free conversion · 0 credits
+                      </p>
+                      <div className="grid grid-cols-3 gap-1">
+                        {IMAGE_CONVERT_FORMATS.map((format) => (
+                          <button
+                            key={format.id}
+                            type="button"
+                            disabled={Boolean(converting)}
+                            onClick={() => handleConvert(img, format.id)}
+                            className="rounded-md bg-gray-800 px-1.5 py-1 text-[10px] font-medium text-gray-200 transition-colors hover:bg-emerald-600/30 hover:text-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {format.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -433,6 +477,27 @@ export default function ImagePage() {
                   className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm font-medium rounded-xl transition-colors">↻ Regenerate</button>
                 <button onClick={() => setLightbox(null)}
                   className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm font-medium rounded-xl transition-colors">Close</button>
+              </div>
+              <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
+                  Convert &amp; Download · Free conversion · 0 credits
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {IMAGE_CONVERT_FORMATS.map((format) => {
+                    const busy = converting === `${lightbox._id}:${format.id}`;
+                    return (
+                      <button
+                        key={format.id}
+                        type="button"
+                        disabled={Boolean(converting)}
+                        onClick={() => handleConvert(lightbox, format.id)}
+                        className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-emerald-600 text-gray-200 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {busy ? "Converting" : format.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

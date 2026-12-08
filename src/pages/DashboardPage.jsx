@@ -10,6 +10,11 @@ import { useChat } from "../context/ChatContext";
 import { useImage } from "../context/ImageContext";
 import { useBilling } from "../context/BillingContext";
 import { documentApi } from "../utils/api";
+import {
+  DASHBOARD_FORMAT_GROUPS,
+  exportDocument,
+  exportItemsZip,
+} from "../utils/multiFormatExport";
 
 const DOCUMENT_TEMPLATES = [
   {
@@ -111,6 +116,11 @@ export default function DashboardPage() {
 
   const [documents, setDocuments] = useState([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
+  const [selectedDocs, setSelectedDocs] = useState(() => new Set());
+  const [selectedImages, setSelectedImages] = useState(() => new Set());
+  const [zipping, setZipping] = useState(false);
+  const [exportingDoc, setExportingDoc] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
 
   useEffect(() => {
     loadConversations();
@@ -140,7 +150,64 @@ export default function DashboardPage() {
     [conversations]
   );
   const recentImages = useMemo(() => [...(images || [])].slice(0, 6), [images]);
-  const recentDocuments = useMemo(() => documents.slice(0, 4), [documents]);
+  const recentDocuments = documents;
+  const selectedCount = selectedDocs.size + selectedImages.size;
+
+  const toggleDoc = (id) => {
+    setSelectedDocs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleImage = (id) => {
+    setSelectedImages((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleExportDoc = async (doc, format) => {
+    if (!format || exportingDoc) return;
+    setExportNotice("");
+    setExportingDoc(doc._id);
+    try {
+      await exportDocument(doc, format, { plan: user?.plan });
+      setExportNotice(`Exported ${doc.title || "document"} as ${format.toUpperCase()}, free.`);
+    } catch (err) {
+      setExportNotice(err?.message || "Could not export this document.");
+    } finally {
+      setExportingDoc("");
+    }
+  };
+
+  const handleDownloadSelected = async () => {
+    if (!selectedCount || zipping) return;
+    const items = [
+      ...documents
+        .filter((doc) => selectedDocs.has(doc._id))
+        .map((doc) => ({ kind: "document", doc })),
+      ...recentImages
+        .filter((image) => selectedImages.has(image._id))
+        .map((image) => ({ kind: "image", image })),
+    ];
+    if (!items.length) return;
+
+    setZipping(true);
+    setExportNotice("");
+    try {
+      await exportItemsZip(items, { plan: user?.plan });
+      setExportNotice(`Bundled ${items.length} item(s) into one ZIP, free.`);
+    } catch (err) {
+      setExportNotice(err?.message || "Could not build the ZIP archive.");
+    } finally {
+      setZipping(false);
+    }
+  };
 
   const openDocumentTemplate = (template) => {
     const params = new URLSearchParams({ doc: template.id, prompt: template.prompt });
@@ -256,6 +323,28 @@ export default function DashboardPage() {
         </section>
 
         {/* Recent activity */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-800 bg-gray-900 px-4 py-3">
+          <div>
+            <p className="text-sm font-medium text-gray-200">Batch export</p>
+            <p className="text-xs text-gray-500">
+              Select documents or images, then download one ZIP. Conversions are free, 0 credits.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {exportNotice && (
+              <span className="text-xs text-emerald-300">{exportNotice}</span>
+            )}
+            <button
+              type="button"
+              onClick={handleDownloadSelected}
+              disabled={!selectedCount || zipping}
+              className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {zipping ? "Building ZIP" : `Download selected as ZIP (${selectedCount})`}
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Conversations */}
           <section className="rounded-2xl border border-gray-800 bg-gray-900 p-5 lg:col-span-1">
@@ -297,14 +386,42 @@ export default function DashboardPage() {
             ) : (
               <div className="space-y-2">
                 {recentDocuments.map((doc) => (
-                  <div key={doc._id} className="rounded-xl px-3 py-2.5 hover:bg-gray-800">
-                    <p className="flex items-center gap-2 truncate text-sm text-gray-200">
-                      <span>{DOC_ICONS[doc.docType] || "📄"}</span>
-                      {doc.title}
-                    </p>
-                    <p className="text-xs capitalize text-gray-500">
-                      {doc.docType} · {timeAgo(doc.createdAt)}
-                    </p>
+                  <div key={doc._id} className="flex items-start gap-2 rounded-xl px-3 py-2.5 hover:bg-gray-800">
+                    <input
+                      type="checkbox"
+                      checked={selectedDocs.has(doc._id)}
+                      onChange={() => toggleDoc(doc._id)}
+                      aria-label={`Select ${doc.title}`}
+                      className="mt-1 h-4 w-4 flex-shrink-0 rounded border-gray-600 bg-gray-800 text-violet-500 focus:ring-violet-500"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-2 truncate text-sm text-gray-200">
+                        <span>{DOC_ICONS[doc.docType] || "📄"}</span>
+                        {doc.title}
+                      </p>
+                      <p className="text-xs capitalize text-gray-500">
+                        {doc.docType} · {timeAgo(doc.createdAt)}
+                      </p>
+                    </div>
+                    <select
+                      value=""
+                      onChange={(event) => {
+                        const format = event.target.value;
+                        event.target.value = "";
+                        handleExportDoc(doc, format);
+                      }}
+                      disabled={exportingDoc === doc._id}
+                      aria-label={`Export ${doc.title}`}
+                      title="Export document format"
+                      className="rounded-lg border border-gray-700 bg-gray-800 px-1.5 py-1 text-[11px] text-gray-300 focus:outline-none focus:ring-2 focus:ring-violet-500 disabled:opacity-60"
+                    >
+                      <option value="">Export</option>
+                      {DASHBOARD_FORMAT_GROUPS[0].formats.map((format) => (
+                        <option key={format.id} value={format.id}>
+                          {format.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 ))}
               </div>
@@ -324,19 +441,30 @@ export default function DashboardPage() {
             ) : (
               <div className="grid grid-cols-3 gap-2">
                 {recentImages.map((image) => (
-                  <Link
+                  <div
                     key={image._id}
-                    to="/image"
-                    className="aspect-square overflow-hidden rounded-lg bg-gray-800"
-                    title={image.prompt}
+                    className="relative aspect-square overflow-hidden rounded-lg bg-gray-800"
                   >
-                    <img
-                      src={image.url}
-                      alt={image.prompt}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform hover:scale-105"
+                    <Link
+                      to="/image"
+                      className="block h-full w-full"
+                      title={image.prompt}
+                    >
+                      <img
+                        src={image.url}
+                        alt={image.prompt}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform hover:scale-105"
+                      />
+                    </Link>
+                    <input
+                      type="checkbox"
+                      checked={selectedImages.has(image._id)}
+                      onChange={() => toggleImage(image._id)}
+                      aria-label={`Select image ${image.prompt}`}
+                      className="absolute left-1 top-1 h-4 w-4 rounded border-gray-500 bg-gray-900/90 text-violet-500 focus:ring-violet-500"
                     />
-                  </Link>
+                  </div>
                 ))}
               </div>
             )}

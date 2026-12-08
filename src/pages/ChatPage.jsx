@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useBilling } from "../context/BillingContext";
 import { documentApi, chatApi } from "../utils/api";
 import { exportDocumentPdf } from "../utils/pdfExport";
+import { exportDocument } from "../utils/multiFormatExport";
 import MarkdownContent from "../components/MarkdownContent";
 import DocumentCard from "../components/DocumentCard";
 import VoiceInput from "../components/VoiceInput";
@@ -266,6 +267,15 @@ export default function ChatPage() {
     }
   }, [user?.plan]);
 
+  const handleExportDocument = useCallback(async (doc, format) => {
+    try {
+      await exportDocument(doc, format, { plan: user?.plan });
+    } catch (err) {
+      setDocError(err.message || "Could not export this format.");
+      throw err;
+    }
+  }, [user?.plan]);
+
   const handleDeleteDocumentCard = useCallback((doc) => {
     setDeleteDocTarget(doc);
   }, []);
@@ -423,6 +433,7 @@ export default function ChatPage() {
                   key={doc._id}
                   doc={doc}
                   onDownload={handleDownloadDocument}
+                  onExport={handleExportDocument}
                   onRegenerate={handleRegenerateDocument}
                   onUpdate={handleUpdateDocument}
                   onDelete={handleDeleteDocumentCard}

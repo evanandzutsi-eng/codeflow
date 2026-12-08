@@ -3,10 +3,11 @@
 // and Delete actions. The editor edits the portable markdown rendering; the
 // PDF exporter falls back to markdown when structuredContent is cleared.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import MarkdownContent from "./MarkdownContent";
+import { EXPORT_FORMAT_GROUPS, exportDocument } from "../utils/multiFormatExport";
 
 const DOC_ICONS = {
   cv: "📄",
@@ -73,18 +74,59 @@ function StructuredPreview({ content }) {
   );
 }
 
-export default function DocumentCard({ doc, onDownload, onRegenerate, onUpdate, onDelete }) {
+export default function DocumentCard({ doc, onDownload, onExport, onRegenerate, onUpdate, onDelete }) {
   const { user } = useAuth();
   const plan = user?.plan || "free";
   const isPaid = Boolean(plan && plan !== "free");
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(doc.title || "");
   const [draftMarkdown, setDraftMarkdown] = useState(doc.markdownContent || "");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState("");
+  const [exportError, setExportError] = useState("");
+  const exportMenuRef = useRef(null);
 
   useEffect(() => {
     setDraftTitle(doc.title || "");
     setDraftMarkdown(doc.markdownContent || "");
   }, [doc]);
+
+  useEffect(() => {
+    if (!exportOpen) return undefined;
+    const handlePointer = (event) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
+        setExportOpen(false);
+      }
+    };
+    const handleKey = (event) => {
+      if (event.key === "Escape") setExportOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [exportOpen]);
+
+  const handleExport = async (format) => {
+    if (exporting) return;
+    setExportOpen(false);
+    setExportError("");
+    if (format === "pdf" && onDownload) {
+      onDownload(doc);
+      return;
+    }
+    setExporting(format);
+    try {
+      if (onExport) await onExport(doc, format);
+      else await exportDocument(doc, format, { plan });
+    } catch (err) {
+      setExportError(err?.message || "Could not export this format.");
+    } finally {
+      setExporting("");
+    }
+  };
 
   const handleSave = () => {
     onUpdate?.({
@@ -139,6 +181,44 @@ export default function DocumentCard({ doc, onDownload, onRegenerate, onUpdate, 
         >
           ⬇ Download PDF
         </button>
+        <div className="relative" ref={exportMenuRef}>
+          <button
+            onClick={() => setExportOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={exportOpen}
+            disabled={Boolean(exporting)}
+            className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {exporting ? `Preparing ${exporting.toUpperCase()}` : "Export As"} ▾
+          </button>
+          {exportOpen && (
+            <div
+              role="menu"
+              className="absolute left-0 bottom-full z-30 mb-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-gray-700 bg-gray-900 shadow-2xl p-2"
+            >
+              {EXPORT_FORMAT_GROUPS.map((group) => (
+                <div key={group.label} className="mb-1 last:mb-0">
+                  <p className="px-2 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                    {group.label}
+                  </p>
+                  {group.formats.map((format) => (
+                    <button
+                      key={format.id}
+                      role="menuitem"
+                      onClick={() => handleExport(format.id)}
+                      className="w-full rounded-lg px-2 py-1.5 text-left text-xs text-gray-200 transition-colors hover:bg-violet-600/20 hover:text-violet-200"
+                    >
+                      {format.label}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              <p className="px-2 pt-1 text-[10px] text-gray-500">
+                Format conversion is free, 0 credits.
+              </p>
+            </div>
+          )}
+        </div>
         <button
           onClick={() => setEditing(true)}
           className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium transition-colors"
@@ -157,6 +237,9 @@ export default function DocumentCard({ doc, onDownload, onRegenerate, onUpdate, 
         >
           🗑️ Delete
         </button>
+        {exportError && (
+          <p className="w-full text-[11px] text-red-400">{exportError}</p>
+        )}
         {!isPaid && (
           <p className="w-full text-[11px] leading-relaxed text-gray-500">
             Includes CodeFlow branding —{" "}
