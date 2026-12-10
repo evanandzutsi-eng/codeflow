@@ -361,10 +361,17 @@ export default function DashboardPage() {
         <section className="mb-10 rounded-2xl border border-gray-800 bg-gray-900 p-5">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold">Connected Bridges (Telegram &amp; More)</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold">Connected Bridges (Telegram &amp; Discord)</h2>
+                {bridges.some((bridge) => bridge.platform === "discord") && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-300">
+                    <span aria-hidden="true">🎮</span> Discord linked
+                  </span>
+                )}
+              </div>
               <p className="mt-1 text-xs text-gray-500">
-                Chat with CodeFlow in Telegram using your own credits and saved history. Every message
-                keeps the same writing style as the web app.
+                Chat with CodeFlow in Telegram or Discord using your own credits and saved history.
+                Every message keeps the same writing style as the web app.
               </p>
             </div>
             <button
@@ -377,7 +384,7 @@ export default function DashboardPage() {
                 ? "Generating"
                 : bridgeCode
                   ? "Generate new code"
-                  : "Generate Telegram code"}
+                  : "Generate linking code"}
             </button>
           </div>
 
@@ -412,8 +419,10 @@ export default function DashboardPage() {
                     </button>
                   </div>
                   <p className="mt-3 text-xs text-gray-400">
-                    Send <code className="text-violet-300">/link {bridgeCode}</code> to the CodeFlow bot
-                    in Telegram.
+                    In Discord run{" "}
+                    <code className="text-violet-300">/link code:{bridgeCode}</code>. In Telegram send{" "}
+                    <code className="text-violet-300">/link {bridgeCode}</code>. The same code works for
+                    both.
                     {bridgeExpiresAt
                       ? ` Valid until ${new Date(bridgeExpiresAt).toLocaleTimeString([], {
                           hour: "2-digit",
@@ -424,13 +433,15 @@ export default function DashboardPage() {
                 </>
               ) : (
                 <p className="mt-2 text-sm text-gray-400">
-                  Generate a code, then send <code className="text-violet-300">/link CF-XXXXXX</code> to
-                  the CodeFlow bot in Telegram.
+                  Generate a code, then run{" "}
+                  <code className="text-violet-300">/link code:CF-XXXXXX</code> in Discord or send{" "}
+                  <code className="text-violet-300">/link CF-XXXXXX</code> in Telegram. One code works
+                  for both.
                 </p>
               )}
               <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
-                Never type your CodeFlow password in Telegram. The one-time code is the only
-                credential the bot needs, and it stops working after one use.
+                Never type your CodeFlow password in Telegram or Discord. The one-time code is the only
+                credential the bots need and it stops working after one use.
               </p>
             </div>
 
@@ -471,8 +482,8 @@ export default function DashboardPage() {
                 </div>
               )}
               <p className="mt-3 text-[11px] text-gray-500">
-                Discord, browser extension, VS Code, and MCP links use the same BridgeLink records and
-                will appear here as they launch.
+                Telegram and Discord bridge links appear here. Browser extension, VS Code and MCP
+                links use the same BridgeLink records and will appear as they launch.
               </p>
             </div>
           </div>
