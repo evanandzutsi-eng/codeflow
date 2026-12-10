@@ -373,10 +373,16 @@ export default function DashboardPage() {
                     <span aria-hidden="true">🧩</span> Browser Extension linked
                   </span>
                 )}
+                {bridges.some((bridge) => bridge.platform === "vscode") && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
+                    <span aria-hidden="true">🛠️</span> VS Code linked
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-xs text-gray-500">
-                Chat with CodeFlow in Telegram, Discord or the browser extension using your own
-                credits and saved history. Every message keeps the same writing style as the web app.
+                Chat with CodeFlow in Telegram, Discord, the browser extension or VS Code using
+                your own credits and saved history. Every message keeps the same writing style as
+                the web app.
               </p>
             </div>
             <button
@@ -427,7 +433,8 @@ export default function DashboardPage() {
                     In Discord run{" "}
                     <code className="text-violet-300">/link code:{bridgeCode}</code>. In Telegram send{" "}
                     <code className="text-violet-300">/link {bridgeCode}</code>. Paste the same code
-                    into the browser extension to link it under Connected Bridges.
+                    into the browser extension or the VS Code extension to link it under Connected
+                    Bridges.
                     {bridgeExpiresAt
                       ? ` Valid until ${new Date(bridgeExpiresAt).toLocaleTimeString([], {
                           hour: "2-digit",
@@ -441,8 +448,10 @@ export default function DashboardPage() {
                   Generate a code, then run{" "}
                   <code className="text-violet-300">/link code:CF-XXXXXX</code> in Discord, send{" "}
                   <code className="text-violet-300">/link CF-XXXXXX</code> in Telegram or paste{" "}
-                  <code className="text-violet-300">CF-XXXXXX</code> into the browser extension. One
-                  code links any of them.
+                  <code className="text-violet-300">CF-XXXXXX</code> into the browser extension or
+                  VS Code. In VS Code you can also run{" "}
+                  <code className="text-violet-300">CodeFlow: Link Account</code>. One code links any
+                  of them.
                 </p>
               )}
               <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
@@ -488,8 +497,8 @@ export default function DashboardPage() {
                 </div>
               )}
               <p className="mt-3 text-[11px] text-gray-500">
-                Telegram, Discord and browser extension links appear here. VS Code and MCP links use
-                the same BridgeLink records and will appear as they launch.
+                Telegram, Discord, the browser extension and VS Code links appear here. MCP links
+                use the same BridgeLink records and will appear when they launch.
               </p>
             </div>
           </div>
