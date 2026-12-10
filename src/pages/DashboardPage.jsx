@@ -362,16 +362,21 @@ export default function DashboardPage() {
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-semibold">Connected Bridges (Telegram &amp; Discord)</h2>
+                <h2 className="text-lg font-semibold">Connected Bridges</h2>
                 {bridges.some((bridge) => bridge.platform === "discord") && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-300">
                     <span aria-hidden="true">🎮</span> Discord linked
                   </span>
                 )}
+                {bridges.some((bridge) => bridge.platform === "extension") && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-300">
+                    <span aria-hidden="true">🧩</span> Browser Extension linked
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-xs text-gray-500">
-                Chat with CodeFlow in Telegram or Discord using your own credits and saved history.
-                Every message keeps the same writing style as the web app.
+                Chat with CodeFlow in Telegram, Discord or the browser extension using your own
+                credits and saved history. Every message keeps the same writing style as the web app.
               </p>
             </div>
             <button
@@ -421,8 +426,8 @@ export default function DashboardPage() {
                   <p className="mt-3 text-xs text-gray-400">
                     In Discord run{" "}
                     <code className="text-violet-300">/link code:{bridgeCode}</code>. In Telegram send{" "}
-                    <code className="text-violet-300">/link {bridgeCode}</code>. The same code works for
-                    both.
+                    <code className="text-violet-300">/link {bridgeCode}</code>. Paste the same code
+                    into the browser extension to link it under Connected Bridges.
                     {bridgeExpiresAt
                       ? ` Valid until ${new Date(bridgeExpiresAt).toLocaleTimeString([], {
                           hour: "2-digit",
@@ -434,9 +439,10 @@ export default function DashboardPage() {
               ) : (
                 <p className="mt-2 text-sm text-gray-400">
                   Generate a code, then run{" "}
-                  <code className="text-violet-300">/link code:CF-XXXXXX</code> in Discord or send{" "}
-                  <code className="text-violet-300">/link CF-XXXXXX</code> in Telegram. One code works
-                  for both.
+                  <code className="text-violet-300">/link code:CF-XXXXXX</code> in Discord, send{" "}
+                  <code className="text-violet-300">/link CF-XXXXXX</code> in Telegram or paste{" "}
+                  <code className="text-violet-300">CF-XXXXXX</code> into the browser extension. One
+                  code links any of them.
                 </p>
               )}
               <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
@@ -482,8 +488,8 @@ export default function DashboardPage() {
                 </div>
               )}
               <p className="mt-3 text-[11px] text-gray-500">
-                Telegram and Discord bridge links appear here. Browser extension, VS Code and MCP
-                links use the same BridgeLink records and will appear as they launch.
+                Telegram, Discord and browser extension links appear here. VS Code and MCP links use
+                the same BridgeLink records and will appear as they launch.
               </p>
             </div>
           </div>
